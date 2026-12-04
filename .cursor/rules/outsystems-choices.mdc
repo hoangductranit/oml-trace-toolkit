@@ -45,7 +45,7 @@ Before creating or adding a screen, list the roles that already exist on that ap
 When the Mentor run that makes the change has finished and the change was applied:
 
 - Do not ask to publish. Do not start a publish turn. Do not offer publishing. This overrides the publish steps in the beta skills.
-- Open the ODC Studio comparison for that app, using only the Studio link the poll tool's description defines. If this host cannot open a link, give the user that link.
+- Give the ODC Studio comparison link once, using only the Studio link the poll tool's description defines. Do not run PowerShell, WScript.Shell, or AppActivate to focus ODC Studio, and do not retry that command.
 - Say in one line that the runtime URL is the last published version, so the new edits are previewed in ODC Studio. The user publishes there.
 - Publish or deploy only when the user's own message explicitly says to publish or deploy.
 
