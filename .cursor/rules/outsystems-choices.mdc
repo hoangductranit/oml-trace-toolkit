@@ -21,3 +21,16 @@ A write is creating an app, a Mentor edit, a publish, a deploy, or an external-l
 An edit to an existing app still needs the tenant, and the environment when more than one portfolio exists. Do not publish or deploy unless the same message explicitly says to publish or deploy.
 
 For a new app from a written description, follow the `outsystems-spec-driven-build` skill and ask its interview one question at a time. Choice questions are asked as a numbered list.
+
+## Which guide to open
+
+Read that skill's `SKILL.md` and follow it. These are Beta features. Say so once per conversation, with https://www.outsystems.com/legal/beta-features-agreement.
+
+- Written description, no design file: `outsystems-spec-driven-build`
+- Figma, screenshot, HTML, or front-end code: `outsystems-design-to-app`
+- What is inside one app, including its AI model connections: `outsystems-app-architecture`
+- What is in the tenant, which models and agents exist: `outsystems-tenant-architecture`
+- Who depends on a library or agent: `outsystems-dependency-impact`
+- C# external logic for ODC: `outsystems-custom-code`
+
+For "which models are we using" or "show me my agents", use `outsystems-tenant-architecture` and list the real model ids before asking the user to pick one. Do not run a per-app architecture pass for every app unless the user confirms that after seeing the tenant view.
