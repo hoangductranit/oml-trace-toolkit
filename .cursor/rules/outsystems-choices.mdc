@@ -19,6 +19,10 @@ This is one read. It is not a build, not a Mentor session, and not an architectu
 4. If the call errors, show the error and stop. Retry once only when the category is `CapacityError`. Any other error ends the check.
 5. Search sees published apps only. When nothing matches, say it was not found among published apps, and that an unpublished app would not appear. Do not keep looking.
 
+## Plan before implementation
+
+Before the first Mentor turn that creates or changes an app, give a short plan and wait for an explicit yes. The plan names the tenant, the app, what will be added or changed, and the role for each new screen. Do not start implementing in that same message. A request to implement is not approval of a plan the user has not seen yet.
+
 ## Before any ODC write
 
 A write is creating an app, a Mentor edit, a publish, a deploy, or an external-library upload.
