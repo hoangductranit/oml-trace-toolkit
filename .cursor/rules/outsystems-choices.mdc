@@ -32,6 +32,10 @@ A write is creating an app, a Mentor edit, a publish, a deploy, or an external-l
 
 An edit to an existing app still needs the tenant, and the environment when more than one portfolio exists.
 
+## New screen
+
+Before creating or adding a screen, list the roles that already exist on that app and ask which role can open the screen. Show them as a numbered list, and include Anonymous and All authenticated when the app has them. Wait for the user's choice. Do not let Mentor default the screen to public access. A screen with no chosen role is not created.
+
 ## After an implementation
 
 When the Mentor run that makes the change has finished and the change was applied:
