@@ -1,0 +1,23 @@
+---
+description: Make Cursor ask for the ODC tenant, portfolio, environment, and AI model before it creates or changes an app
+alwaysApply: true
+---
+
+# OutSystems choices
+
+Cursor has no Claude Code dropdown. When a choice is required, print the real options as a numbered list and stop. Continue only after the user replies with a number or a name. Never pick for them, and never use the first Development environment as a default.
+
+## Before any ODC write
+
+A write is creating an app, a Mentor edit, a publish, a deploy, or an external-library upload.
+
+1. Tenant. If both `outsystems-ntucfirstcampus` and `outsystems-temus` are connected and the user did not name a tenant, ask and wait:
+   1. NTUC First Campus (`ntucfirstcampus.outsystems.dev`)
+   2. Temus (`temus.outsystems.dev`)
+2. Portfolio and environment. Call the portfolio and environment list tools on that tenant. Show every pair, one per line: `N. <portfolio> — <environment>`. Wait.
+3. Agentic app. When they ask for an agent, an agentic app, or an AI agent, ask which AI model that app should call before creating it. Read `tools/list`. If a tool lists model ids, show those ids as the numbered list. If none does, ask them for the model id and show the shape `outsystems_claude_4_6_sonnet`. Do not invent model ids. Wait.
+4. Restate tenant, portfolio, environment, app name, app kind, and model. Ask for a yes. Create only after that yes.
+
+An edit to an existing app still needs the tenant, and the environment when more than one portfolio exists. Do not publish or deploy unless the same message explicitly says to publish or deploy.
+
+For a new app from a written description, follow the `outsystems-spec-driven-build` skill and ask its interview one question at a time. Choice questions are asked as a numbered list.
