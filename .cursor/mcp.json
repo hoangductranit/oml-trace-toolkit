@@ -11,6 +11,9 @@
       "headers": {
         "X-OutSystems-Plugin-Version": "1.15.1"
       }
+    },
+    "figma": {
+      "url": "https://mcp.figma.com/mcp"
     }
   }
 }
