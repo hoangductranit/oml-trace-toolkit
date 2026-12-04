@@ -30,7 +30,16 @@ A write is creating an app, a Mentor edit, a publish, a deploy, or an external-l
 3. Agentic app. When they ask for an agent, an agentic app, or an AI agent, ask which AI model that app should call before creating it. Read `tools/list`. If a tool lists model ids, show those ids as the numbered list. If none does, ask them for the model id and show the shape `outsystems_claude_4_6_sonnet`. Do not invent model ids. Wait.
 4. Restate tenant, portfolio, environment, app name, app kind, and model. Ask for a yes. Create only after that yes.
 
-An edit to an existing app still needs the tenant, and the environment when more than one portfolio exists. Do not publish or deploy unless the same message explicitly says to publish or deploy.
+An edit to an existing app still needs the tenant, and the environment when more than one portfolio exists.
+
+## After an implementation
+
+When the Mentor run that makes the change has finished and the change was applied:
+
+- Do not ask to publish. Do not start a publish turn. Do not offer publishing. This overrides the publish steps in the beta skills.
+- Open the ODC Studio comparison for that app, using only the Studio link the poll tool's description defines. If this host cannot open a link, give the user that link.
+- Say in one line that the runtime URL is the last published version, so the new edits are previewed in ODC Studio. The user publishes there.
+- Publish or deploy only when the user's own message explicitly says to publish or deploy.
 
 For a new app from a written description, follow the `outsystems-spec-driven-build` skill and ask its interview one question at a time. Choice questions are asked as a numbered list.
 
