@@ -7,6 +7,16 @@ alwaysApply: true
 
 Cursor has no Claude Code dropdown. When a choice is required, print the real options as a numbered list and stop. Continue only after the user replies with a number or a name. Never pick for them, and never use the first Development environment as a default.
 
+## Does this app already exist?
+
+This is one read. It is not a build, not a Mentor session, and not an architecture scan.
+
+1. Use the app search or app list tool once on the tenant the user named. If they did not name a tenant and both ODC servers are connected, search each tenant once, in parallel. Do not search again.
+2. Match the exact app name, case-insensitive. Reply with found or not found. When found, include the app key and the tenant. Then stop.
+3. Do not open Mentor. Do not poll. Do not list environments. Do not open `outsystems-tenant-architecture`, `outsystems-app-architecture`, or `outsystems-design-to-app` for this question.
+4. If the call errors, show the error and stop. Retry once only when the category is `CapacityError`. Any other error ends the check.
+5. Search sees published apps only. When nothing matches, say it was not found among published apps, and that an unpublished app would not appear. Do not keep looking.
+
 ## Before any ODC write
 
 A write is creating an app, a Mentor edit, a publish, a deploy, or an external-library upload.
@@ -33,4 +43,4 @@ Read that skill's `SKILL.md` and follow it. These are Beta features. Say so once
 - Who depends on a library or agent: `outsystems-dependency-impact`
 - C# external logic for ODC: `outsystems-custom-code`
 
-For "which models are we using" or "show me my agents", use `outsystems-tenant-architecture` and list the real model ids before asking the user to pick one. Do not run a per-app architecture pass for every app unless the user confirms that after seeing the tenant view.
+For "which models are we using" or "show me my agents", use `outsystems-tenant-architecture` and list the real model ids before asking the user to pick one. Do not run a per-app architecture pass for every app unless the user confirms that after seeing the tenant view. A question that only asks whether one app exists is the existence check above, not this guide.
