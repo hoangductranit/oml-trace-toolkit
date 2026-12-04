@@ -11,12 +11,6 @@
       "headers": {
         "X-OutSystems-Plugin-Version": "1.15.1"
       }
-    },
-    "outsystems": {
-      "url": "https://ntucfirstcampus.outsystems.dev/mcp",
-      "headers": {
-        "X-OutSystems-Plugin-Version": "1.15.1"
-      }
     }
   }
 }
