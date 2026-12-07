@@ -61,5 +61,6 @@ Read that skill's `SKILL.md` and follow it. These are Beta features. Say so once
 - What is in the tenant, which models and agents exist: `outsystems-tenant-architecture`
 - Who depends on a library or agent: `outsystems-dependency-impact`
 - C# external logic for ODC: `outsystems-custom-code`
+- SQL, an Advanced Query, a slow aggregate, or an O11 query rewritten for ODC: `outsystems-odc-sql`. The runtime database is Aurora PostgreSQL. Read that skill before writing the query.
 
 For "which models are we using" or "show me my agents", use `outsystems-tenant-architecture` and list the real model ids before asking the user to pick one. Do not run a per-app architecture pass for every app unless the user confirms that after seeing the tenant view. A question that only asks whether one app exists is the existence check above, not this guide.
