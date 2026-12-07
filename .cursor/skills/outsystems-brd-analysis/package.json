@@ -1,0 +1,24 @@
+{
+  "name": "outsystems-brd-analysis",
+  "version": "1.3.0",
+  "private": true,
+  "description": "Agent skill: structured analysis of Business Requirements Documents before OutSystems (O11 and ODC) design and build.",
+  "license": "MIT",
+  "author": "outsystems-brd-analysis contributors",
+  "homepage": "https://github.com/MohamedReda2015/outsystems-brd-analysis#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MohamedReda2015/outsystems-brd-analysis.git"
+  },
+  "bugs": {
+    "url": "https://github.com/MohamedReda2015/outsystems-brd-analysis/issues"
+  },
+  "keywords": ["outsystems", "odc", "low-code", "requirements", "brd", "business-analysis", "user-stories", "agent-skill", "claude", "ai-agents"],
+  "type": "module",
+  "engines": { "node": ">=16" },
+  "scripts": {
+    "test": "node scripts/check_skill.mjs && node scripts/test.mjs",
+    "scan": "node scripts/scan-brd.mjs",
+    "trace": "node scripts/check-traceability.mjs"
+  }
+}

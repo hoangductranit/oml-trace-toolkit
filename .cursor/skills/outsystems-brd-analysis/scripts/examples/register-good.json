@@ -1,0 +1,177 @@
+{
+  "objectives": [
+    {
+      "id": "OBJ-01",
+      "statement": "Every suspension removal is approved by the Director and traceable",
+      "successCriteria": "Removals without Director approval: 100% today -> 0% within one month of go-live, from the request history"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "FR-01",
+      "type": "FR",
+      "priority": "Must",
+      "source": "BRD \u00a73 US-01",
+      "objectives": [
+        "OBJ-01"
+      ]
+    },
+    {
+      "id": "FR-02",
+      "type": "FR",
+      "priority": "Must",
+      "source": "BRD \u00a73 US-02",
+      "objectives": [
+        "OBJ-01"
+      ]
+    },
+    {
+      "id": "BR-01",
+      "type": "BR",
+      "priority": "Must",
+      "source": "BRD \u00a73 US-01 AC02",
+      "objectives": [
+        "OBJ-01"
+      ]
+    },
+    {
+      "id": "NFR-01",
+      "type": "NFR",
+      "priority": "Must",
+      "source": "BRD \u00a75 Audit",
+      "objectives": [
+        "OBJ-01"
+      ]
+    }
+  ],
+  "stories": [
+    {
+      "id": "ST-01",
+      "sourceId": "US-01",
+      "requirements": [
+        "FR-01",
+        "BR-01",
+        "NFR-01"
+      ],
+      "status": "ready",
+      "hasWrite": true,
+      "acceptanceCriteria": [
+        {
+          "id": "AC-01",
+          "kind": "happy"
+        },
+        {
+          "id": "AC-02",
+          "kind": "negative"
+        },
+        {
+          "id": "AC-03",
+          "kind": "permission"
+        },
+        {
+          "id": "AC-04",
+          "kind": "localization"
+        }
+      ],
+      "epic": "EP-01",
+      "sizeDays": 2
+    },
+    {
+      "id": "ST-02",
+      "sourceId": "US-02",
+      "requirements": [
+        "FR-02"
+      ],
+      "status": "draft",
+      "hasWrite": true,
+      "acceptanceCriteria": [
+        {
+          "id": "AC-05",
+          "kind": "happy"
+        },
+        {
+          "id": "AC-06",
+          "kind": "negative"
+        }
+      ],
+      "epic": "EP-02",
+      "sizeDays": 1
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T-01",
+      "story": "ST-01",
+      "layer": "CS",
+      "module": "Vendor_CS"
+    },
+    {
+      "id": "T-02",
+      "story": "ST-01",
+      "layer": "BL",
+      "module": "Vendor_BL"
+    },
+    {
+      "id": "T-03",
+      "story": "ST-01",
+      "layer": "CW",
+      "module": "Vendor_CW"
+    },
+    {
+      "id": "T-04",
+      "story": "ST-01",
+      "layer": "FE",
+      "module": "Procurement_Front_End"
+    },
+    {
+      "id": "T-05",
+      "story": "ST-01",
+      "layer": "Manual"
+    },
+    {
+      "id": "T-06",
+      "story": "ST-02",
+      "layer": "BL",
+      "module": "Vendor_BL"
+    }
+  ],
+  "questions": [
+    {
+      "id": "Q-01",
+      "severity": "Blocker",
+      "status": "open",
+      "affects": [
+        "ST-02"
+      ]
+    },
+    {
+      "id": "Q-02",
+      "severity": "Major",
+      "status": "answered",
+      "affects": [
+        "ST-01"
+      ],
+      "answer": "Illustrative agreed rule recorded in the source register."
+    }
+  ],
+  "assumptions": [
+    {
+      "id": "A-01",
+      "severity": "Major",
+      "status": "unconfirmed",
+      "affects": [
+        "ST-01"
+      ]
+    }
+  ],
+  "stakeholders": [
+    {
+      "role": "Procurement Director",
+      "decisionAuthority": true
+    },
+    {
+      "role": "Procurement Section Head",
+      "decisionAuthority": false
+    }
+  ]
+}

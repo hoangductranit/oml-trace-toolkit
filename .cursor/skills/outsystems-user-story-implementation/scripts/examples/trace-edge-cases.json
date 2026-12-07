@@ -1,0 +1,507 @@
+{
+  "base": {
+    "phase": "accept",
+    "specPack": "synthetic-fixture",
+    "baseline": {
+      "sourceRevision": "source-v1",
+      "applicationVersion": "app-v1",
+      "environment": "synthetic"
+    },
+    "gates": {
+      "A": {
+        "passed": true
+      },
+      "B": {
+        "passed": true
+      },
+      "C": {
+        "passed": true
+      }
+    },
+    "stories": [
+      {
+        "id": "US-01",
+        "priority": "Must",
+        "acceptanceCriteria": [
+          {
+            "id": "AC-01",
+            "status": "Given",
+            "text": "Given an authorized actor, When the request is saved, Then its stored state is updated",
+            "tasks": [
+              "T-01"
+            ],
+            "tests": [
+              "TC-01"
+            ],
+            "result": "Pass",
+            "evidence": "Synthetic observation"
+          }
+        ]
+      }
+    ],
+    "tasks": [
+      {
+        "id": "T-01",
+        "module": "Request_BL",
+        "layer": "BL",
+        "status": "done",
+        "elements": [
+          "Request_Save"
+        ],
+        "doneCheck": "Read durable result",
+        "dependsOn": []
+      }
+    ],
+    "tests": [
+      {
+        "id": "TC-01",
+        "result": "Pass",
+        "evidence": "Synthetic test result",
+        "level": "api",
+        "automated": true
+      }
+    ],
+    "questions": [],
+    "manualSteps": [],
+    "dod": {
+      "publishedWithoutBrokenReferences": true,
+      "noNewWarnings": true,
+      "noNewAiMentorFindings": true,
+      "peerReviewed": true,
+      "configDocumented": true,
+      "regressionPassed": true,
+      "demoed": true
+    }
+  },
+  "cases": [
+    {
+      "name": "complete synthetic acceptance",
+      "exit": 0,
+      "patches": []
+    },
+    {
+      "name": "null root",
+      "exit": 2,
+      "patches": [],
+      "data": null
+    },
+    {
+      "name": "array root",
+      "exit": 2,
+      "patches": [],
+      "data": []
+    },
+    {
+      "name": "wrong collection type",
+      "exit": 2,
+      "patches": [
+        {
+          "path": [
+            "tasks"
+          ],
+          "value": {}
+        }
+      ]
+    },
+    {
+      "name": "null collection entry",
+      "exit": 2,
+      "patches": [
+        {
+          "path": [
+            "stories",
+            "0"
+          ],
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "scalar reference list",
+      "exit": 2,
+      "patches": [
+        {
+          "path": [
+            "stories",
+            "0",
+            "acceptanceCriteria",
+            "0",
+            "tests"
+          ],
+          "value": "TC-01"
+        }
+      ]
+    },
+    {
+      "name": "missing task ID",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "tasks",
+            "0",
+            "id"
+          ],
+          "delete": true
+        }
+      ]
+    },
+    {
+      "name": "duplicate task ID",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "tasks",
+            "1"
+          ],
+          "value": {
+            "id": "T-01",
+            "module": "Request_BL",
+            "layer": "BL",
+            "status": "done",
+            "elements": [
+              "Request_Save"
+            ],
+            "doneCheck": "Read durable result",
+            "dependsOn": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "duplicate test ID",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "tests",
+            "1"
+          ],
+          "value": {
+            "id": "TC-01",
+            "result": "Pass",
+            "evidence": "Synthetic test result",
+            "level": "api",
+            "automated": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "duplicate criterion within story",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "stories",
+            "0",
+            "acceptanceCriteria",
+            "1"
+          ],
+          "value": {
+            "id": "AC-01",
+            "status": "Given",
+            "text": "Given an authorized actor, When the request is saved, Then its stored state is updated",
+            "tasks": [
+              "T-01"
+            ],
+            "tests": [
+              "TC-01"
+            ],
+            "result": "Pass",
+            "evidence": "Synthetic observation"
+          }
+        }
+      ]
+    },
+    {
+      "name": "criterion IDs may repeat in another story",
+      "exit": 0,
+      "patches": [
+        {
+          "path": [
+            "stories",
+            "1"
+          ],
+          "value": {
+            "id": "US-02",
+            "priority": "Must",
+            "acceptanceCriteria": [
+              {
+                "id": "AC-01",
+                "status": "Given",
+                "text": "Given an authorized actor, When the request is saved, Then its stored state is updated",
+                "tasks": [
+                  "T-01"
+                ],
+                "tests": [
+                  "TC-01"
+                ],
+                "result": "Pass",
+                "evidence": "Synthetic observation"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "task dependency cycle",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "tasks",
+            "0",
+            "dependsOn"
+          ],
+          "value": [
+            "T-01"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "explained failure cannot pass acceptance",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "stories",
+            "0",
+            "acceptanceCriteria",
+            "0",
+            "result"
+          ],
+          "value": "Fail"
+        },
+        {
+          "path": [
+            "stories",
+            "0",
+            "acceptanceCriteria",
+            "0",
+            "owner"
+          ],
+          "value": "tester"
+        }
+      ]
+    },
+    {
+      "name": "explained untested report may remain open",
+      "exit": 0,
+      "patches": [
+        {
+          "path": [
+            "gates",
+            "C",
+            "passed"
+          ],
+          "value": false
+        },
+        {
+          "path": [
+            "stories",
+            "0",
+            "acceptanceCriteria",
+            "0",
+            "result"
+          ],
+          "value": "Not tested"
+        },
+        {
+          "path": [
+            "stories",
+            "0",
+            "acceptanceCriteria",
+            "0",
+            "owner"
+          ],
+          "value": "tester"
+        },
+        {
+          "path": [
+            "tests",
+            "0",
+            "result"
+          ],
+          "value": "Not tested"
+        }
+      ]
+    },
+    {
+      "name": "unknown test result",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "tests",
+            "0",
+            "result"
+          ],
+          "value": "Maybe"
+        }
+      ]
+    },
+    {
+      "name": "missing DoD cannot pass acceptance",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "dod",
+            "peerReviewed"
+          ],
+          "delete": true
+        }
+      ]
+    },
+    {
+      "name": "unfinished task cannot pass acceptance",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "tasks",
+            "0",
+            "status"
+          ],
+          "value": "todo"
+        }
+      ]
+    },
+    {
+      "name": "pending manual step cannot pass acceptance",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "manualSteps"
+          ],
+          "value": [
+            "Publish application"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "completed manual step with evidence",
+      "exit": 0,
+      "patches": [
+        {
+          "path": [
+            "manualSteps"
+          ],
+          "value": [
+            {
+              "status": "done",
+              "evidence": "Synthetic deployment record"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "test evidence is required",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "tests",
+            "0",
+            "evidence"
+          ],
+          "delete": true
+        }
+      ]
+    },
+    {
+      "name": "whitespace criterion evidence is empty",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "stories",
+            "0",
+            "acceptanceCriteria",
+            "0",
+            "evidence"
+          ],
+          "value": "  "
+        }
+      ]
+    },
+    {
+      "name": "missing application baseline",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "baseline",
+            "applicationVersion"
+          ],
+          "delete": true
+        }
+      ]
+    },
+    {
+      "name": "drop requires scope decision",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "stories",
+            "0",
+            "acceptanceCriteria",
+            "0",
+            "status"
+          ],
+          "value": "Dropped"
+        }
+      ]
+    },
+    {
+      "name": "closed question needs actual answer",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "questions"
+          ],
+          "value": [
+            {
+              "id": "Q-01",
+              "severity": "Blocker",
+              "status": "answered",
+              "answer": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "string false is not a gate boolean",
+      "exit": 2,
+      "patches": [
+        {
+          "path": [
+            "gates",
+            "A",
+            "passed"
+          ],
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "name": "unknown prototype-named phase",
+      "exit": 2,
+      "patches": [],
+      "args": [
+        "--phase",
+        "toString"
+      ]
+    }
+  ]
+}

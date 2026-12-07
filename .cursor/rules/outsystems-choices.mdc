@@ -62,5 +62,11 @@ Read that skill's `SKILL.md` and follow it. These are Beta features. Say so once
 - Who depends on a library or agent: `outsystems-dependency-impact`
 - C# external logic for ODC: `outsystems-custom-code`
 - SQL, an Advanced Query, a slow aggregate, or an O11 query rewritten for ODC: `outsystems-odc-sql`. The runtime database is Aurora PostgreSQL. Read that skill before writing the query.
+- CSS, theme, layout, or accessibility: `outsystems-live-style-guide`
+- A user story, acceptance criteria, or "what does this story mean": `outsystems-user-story-implementation`
+- A BRD, a backlog, or an implementation plan: `outsystems-brd-analysis`
+- Architecture, module boundaries, or how to approach the change: `outsystems-architecture`
+
+These four are community skills (MIT, not published by OutSystems). The workspace rules still win: plan and wait for a yes before an ODC change, ask which role can open a new screen, and do not publish unless the user asks. The 4-module FE/CW/BL/CS chain is an O11 house pattern. Do not force it onto an ODC app.
 
 For "which models are we using" or "show me my agents", use `outsystems-tenant-architecture` and list the real model ids before asking the user to pick one. Do not run a per-app architecture pass for every app unless the user confirms that after seeing the tenant view. A question that only asks whether one app exists is the existence check above, not this guide.

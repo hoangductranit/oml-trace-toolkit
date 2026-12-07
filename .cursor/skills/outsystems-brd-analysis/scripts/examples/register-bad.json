@@ -1,0 +1,138 @@
+{
+  "objectives": [
+    {
+      "id": "OBJ-01",
+      "statement": "Every suspension removal is approved"
+    },
+    {
+      "id": "OBJ-02",
+      "statement": "Nobody links to this objective"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "FR-01",
+      "type": "FR",
+      "priority": "Must",
+      "source": "BRD §3 US-01",
+      "objectives": [
+        "OBJ-01"
+      ]
+    },
+    {
+      "id": "FR-02",
+      "type": "FR",
+      "priority": "Must",
+      "source": "BRD §3 US-02",
+      "objectives": [
+        "OBJ-09"
+      ]
+    },
+    {
+      "id": "FR-03",
+      "type": "FR",
+      "priority": "Could",
+      "objectives": [
+        "OBJ-01"
+      ]
+    },
+    {
+      "id": "NFR-01",
+      "type": "NFR",
+      "priority": "Must",
+      "source": "BRD §5",
+      "objectives": [
+        "OBJ-01"
+      ]
+    }
+  ],
+  "stories": [
+    {
+      "id": "ST-01",
+      "requirements": [
+        "FR-01"
+      ],
+      "status": "ready",
+      "hasWrite": true,
+      "acceptanceCriteria": [
+        {
+          "id": "AC-01",
+          "kind": "happy"
+        }
+      ],
+      "epic": "EP-01",
+      "sizeDays": 8
+    },
+    {
+      "id": "ST-02",
+      "requirements": [],
+      "status": "done",
+      "acceptanceCriteria": []
+    },
+    {
+      "id": "ST-02",
+      "requirements": [
+        "FR-99"
+      ],
+      "status": "draft",
+      "acceptanceCriteria": [
+        {
+          "id": "AC-02",
+          "kind": "happy"
+        }
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T-01",
+      "story": "ST-01",
+      "layer": "BL",
+      "module": "Vendor_CS"
+    },
+    {
+      "id": "T-02",
+      "story": "ST-07",
+      "layer": "UI",
+      "module": "Vendor_CW"
+    },
+    {
+      "id": "T-03",
+      "layer": "CS"
+    }
+  ],
+  "questions": [
+    {
+      "id": "Q-01",
+      "severity": "Blocker",
+      "status": "open",
+      "affects": [
+        "ST-01"
+      ]
+    },
+    {
+      "id": "Q-02",
+      "severity": "High",
+      "status": "open",
+      "affects": [
+        "ST-05"
+      ]
+    }
+  ],
+  "assumptions": [
+    {
+      "id": "A-01",
+      "severity": "Blocker",
+      "status": "unconfirmed",
+      "affects": [
+        "ST-01"
+      ]
+    }
+  ],
+  "stakeholders": [
+    {
+      "role": "Business Analyst",
+      "decisionAuthority": false
+    }
+  ]
+}

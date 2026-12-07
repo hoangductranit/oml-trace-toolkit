@@ -1,0 +1,117 @@
+{
+  "project": "<story set name>",
+  "phase": "plan",
+  "gates": {
+    "A": {
+      "passed": false,
+      "date": "",
+      "by": ""
+    },
+    "B": {
+      "passed": false,
+      "date": "",
+      "by": ""
+    },
+    "C": {
+      "passed": false,
+      "date": "",
+      "by": ""
+    }
+  },
+  "questions": [
+    {
+      "id": "Q-01",
+      "severity": "Blocker",
+      "status": "open",
+      "question": "<closed question>",
+      "recommendation": "<option>",
+      "answer": ""
+    },
+    {
+      "id": "Q-02",
+      "severity": "Minor",
+      "status": "assumed",
+      "answer": "<assumption>",
+      "assumptionAcceptedBy": ""
+    }
+  ],
+  "stories": [
+    {
+      "id": "US-01",
+      "title": "<title>",
+      "acceptanceCriteria": [
+        {
+          "id": "AC1",
+          "text": "Given <state and actor>, When <one action>, Then <observable result>",
+          "status": "Given",
+          "tasks": [
+            "T-01"
+          ],
+          "tests": [
+            "TC-01"
+          ],
+          "result": null,
+          "evidence": ""
+        },
+        {
+          "id": "AC-P1",
+          "text": "Given I lack the role, When I open the screen, Then I don't see the action and a direct call is refused",
+          "status": "Proposed",
+          "tasks": [
+            "T-01"
+          ],
+          "tests": [
+            "TC-02"
+          ],
+          "result": null
+        }
+      ],
+      "priority": "Must"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T-01",
+      "layer": "BL",
+      "module": "<App>_BL",
+      "elements": [],
+      "status": "todo",
+      "doneCheck": "<how you prove it>",
+      "dependsOn": []
+    }
+  ],
+  "tests": [
+    {
+      "id": "TC-01",
+      "type": "Happy",
+      "level": "component",
+      "automated": true,
+      "result": null,
+      "evidence": ""
+    },
+    {
+      "id": "TC-02",
+      "type": "Role",
+      "level": "ui",
+      "automated": false,
+      "result": null,
+      "evidence": ""
+    }
+  ],
+  "manualSteps": [],
+  "specPack": "docs/stories/<epic-id>/",
+  "dod": {
+    "publishedWithoutBrokenReferences": null,
+    "noNewWarnings": null,
+    "noNewAiMentorFindings": null,
+    "peerReviewed": null,
+    "regressionPassed": null,
+    "configDocumented": null,
+    "demoed": null
+  },
+  "baseline": {
+    "sourceRevision": "",
+    "applicationVersion": "",
+    "environment": ""
+  }
+}

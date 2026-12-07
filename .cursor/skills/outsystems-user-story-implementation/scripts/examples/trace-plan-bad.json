@@ -1,0 +1,22 @@
+{
+  "project": "bad plan example",
+  "phase": "plan",
+  "gates": { "A": { "passed": false } },
+  "questions": [
+    { "id": "Q-01", "severity": "Blocker", "status": "open" },
+    { "id": "Q-02", "severity": "Major", "status": "assumed", "answer": "guessed" }
+  ],
+  "stories": [
+    {
+      "id": "US-01",
+      "acceptanceCriteria": [
+        { "id": "AC1", "text": "The user can submit", "status": "Given", "tasks": ["T-01"], "tests": [] },
+        { "id": "AC2", "text": "Given x, When y, Then z", "status": "Given", "tasks": ["T-09"], "tests": ["TC-01"] }
+      ]
+    }
+  ],
+  "tasks": [
+    { "id": "T-01", "layer": "Server", "module": "App_BL", "status": "todo", "dependsOn": ["T-00"] }
+  ],
+  "tests": [ { "id": "TC-01", "type": "Happy" } ]
+}

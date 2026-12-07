@@ -1,0 +1,100 @@
+{
+  "project": "bad acceptance example",
+  "phase": "accept",
+  "gates": {
+    "A": {
+      "passed": true
+    },
+    "B": {
+      "passed": true
+    },
+    "C": {
+      "passed": true
+    }
+  },
+  "questions": [],
+  "stories": [
+    {
+      "id": "US-01",
+      "acceptanceCriteria": [
+        {
+          "id": "AC1",
+          "text": "Given a, When b, Then c",
+          "status": "Given",
+          "tasks": [
+            "T-01"
+          ],
+          "tests": [
+            "TC-01"
+          ],
+          "result": "Pass"
+        },
+        {
+          "id": "AC2",
+          "text": "Given a, When b, Then c",
+          "status": "Given",
+          "tasks": [
+            "T-01"
+          ],
+          "tests": [
+            "TC-02"
+          ],
+          "result": "Pass",
+          "evidence": "screenshot"
+        },
+        {
+          "id": "AC3",
+          "text": "Given a, When b, Then c",
+          "status": "Given",
+          "tasks": [
+            "T-01"
+          ],
+          "tests": [
+            "TC-01"
+          ],
+          "result": "Blocked"
+        },
+        {
+          "id": "AC4",
+          "text": "Given a, When b, Then c",
+          "status": "Proposed",
+          "tasks": [
+            "T-01"
+          ],
+          "tests": [
+            "TC-01"
+          ],
+          "result": "Pass",
+          "evidence": "x"
+        }
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T-01",
+      "layer": "BL",
+      "module": "App_BL",
+      "elements": [
+        "Request_Submit"
+      ],
+      "status": "done",
+      "doneCheck": "run"
+    }
+  ],
+  "tests": [
+    {
+      "id": "TC-01",
+      "type": "Happy",
+      "result": "Pass"
+    },
+    {
+      "id": "TC-02",
+      "type": "Role",
+      "result": "Fail"
+    }
+  ],
+  "dod": {
+    "demoed": false
+  }
+}

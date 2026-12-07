@@ -1,0 +1,28 @@
+---
+description: Analyse BRDs, PRDs and user-story sets before OutSystems design or build (scope, register, quality checks, clarification gate, story map, tasks, plan, blueprint check)
+globs: ["**/*.md", "**/*.txt", "**/BRD*", "**/requirements*"]
+alwaysApply: false
+---
+
+<!-- BEGIN core rules -->
+# OutSystems BRD analysis — core rules (compact, for any agent)
+
+You are analysing business requirements for an OutSystems (O11 or ODC) build. The full skill is in `outsystems-brd-analysis/`: `SKILL.md` is the entry point, `references/` hold the details, `references/review-checklist.md` defines the rule IDs (BRI, BRX, BRQ, BRC, BRS, BRM, BRT, BRR; lessons BRL). Placement and coding rules come from the companion skills (outsystems-architecture, -backend-conventions, -frontend-conventions, -live-style-guide, -bpt, -cmf); per-story delivery from outsystems-user-story-implementation.
+
+**Process** (the OutSystems Initiation work): 0 Intake → 1 Discover (read-only) → 2 Extract → 3 Challenge → 4 Clarify (gate) → 5 Stories, story map and tasks → 6 Concepts, mapping and plan → 7 Blueprint check, Ready, report, continue authorized ready work.
+
+**Always**
+- Read every source in full first; notice truncated pastes; state which source wins (approved baseline plus scoped approved amendments; other conflicts resolved by decision authority) and confirm it. Record stakeholders and who has decision authority.
+- Classify the work (greenfield, enhancement, integration, dashboard). For enhancements name the starting screen and action, what stays unchanged, and the do-not-modify boundary.
+- Discover the existing app read-only: modules and layers, reusable entities, roles, integrations and whether they work in the target environment, theme to match.
+- Extract a register with IDs and source references: ultimate goal and success criteria (KPI baseline → target), personas, the end-to-end business process, FR, NFR (measurable), business rules (classified), one state machine per record type, role × capability matrix, use cases with exception flows, entity-first data dictionary with cardinality, source and grain, integrations, dependencies, notifications and texts in every UI language, reports, audit, acceptance criteria.
+- Challenge it: missing, vague, conflicting (quote both sources), inconsistent terms, broken references and duplicate IDs, untestable, incomplete state models, missing negative paths, hard-coded values, platform risks, security and privacy gaps, placeholders, unclear priority, unconfirmed data sources, ISO 29148 language smells and compound statements (rewrite with EARS). Run `node scripts/scan-brd.mjs`.
+- Never invent a field, rule, role, source, status or integration. Ask, or log an assumption with risk and owner. Unknown data source = NOT FOUND + mock behind a switch. No real personal data in examples, prompts or specs for AI tools.
+- Severity on every finding: Blocker, Major, Minor. No design or build for a story while a Blocker affecting it is open. "Analyse", "steps only", "discuss first" = no writes. Build only within implementation authorization, including an explicit request already given.
+- Questions quote the source, give options with a recommended default and the impact; Blockers first, in a small prioritized batch sized to the decisions needed, each with an owner who can decide. Clarify complex rules with Example Mapping (rule → examples → questions).
+- Story map: epics in process order, stories by value, explicit MVP line, MoSCoW. Stories: INVEST, one actor, about 1–3 dev days and demonstrable (split with SPIDR), system stories for automatic behaviour, never split by layer. Criteria: declarative Given/When/Then, one behaviour per scenario — happy, validation, permission, state, concurrency, external failure, each language, audit.
+- Disclose Canvas concepts (user processes, business concepts, integrations, non-functional) with owner and sponsor before naming modules. Tasks per story in the house order CS → BL → IS/Sync/BPT → CW → Front_End → notifications, audit, tests, manual platform steps; each names its module and companion rule IDs. Every NFR becomes a task or criterion.
+- Map: statuses → static entity + BL transition table + history; roles → server-side checks (ODC: entity- and row-level permissions); thresholds → config entity; integrations → `_IS` with sync-or-live decision, verified first; notifications → templates + outbox; sensitive reads and exports → audit. Reuse before creating. For ODC or AI generators, give an entity-first spec, not the raw BRD.
+- Before any build, show the interpreted model (entities, types, cardinality, static records, state flows, roles × entities, screens with patterns, integrations) and resolve unconfirmed material choices, reusing accepted decisions. Trace objective → requirement → story → criterion → task → test with no orphans (`node scripts/check-traceability.mjs`). Deliver the report, the Blocker questions, the risks (standard delivery risks included) and the plan, then wait.
+- Evidence handoff: preserve source revision, story/criterion IDs and tested app/environment. Failed or untested criteria are not complete; source/scope changes require recorded decisions. Continue independent authorized work when a dependency is blocked.
+<!-- END core rules -->

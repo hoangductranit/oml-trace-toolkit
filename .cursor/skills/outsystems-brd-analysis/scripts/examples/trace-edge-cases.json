@@ -1,0 +1,407 @@
+{
+  "base": {
+    "objectives": [
+      {
+        "id": "OBJ-01",
+        "statement": "Every suspension removal is approved by the Director and traceable",
+        "successCriteria": "Removals without Director approval: 100% today -> 0% within one month of go-live, from the request history"
+      }
+    ],
+    "requirements": [
+      {
+        "id": "FR-01",
+        "type": "FR",
+        "priority": "Must",
+        "source": "BRD \u00a73 US-01",
+        "objectives": [
+          "OBJ-01"
+        ]
+      },
+      {
+        "id": "FR-02",
+        "type": "FR",
+        "priority": "Must",
+        "source": "BRD \u00a73 US-02",
+        "objectives": [
+          "OBJ-01"
+        ]
+      },
+      {
+        "id": "BR-01",
+        "type": "BR",
+        "priority": "Must",
+        "source": "BRD \u00a73 US-01 AC02",
+        "objectives": [
+          "OBJ-01"
+        ]
+      },
+      {
+        "id": "NFR-01",
+        "type": "NFR",
+        "priority": "Must",
+        "source": "BRD \u00a75 Audit",
+        "objectives": [
+          "OBJ-01"
+        ]
+      }
+    ],
+    "stories": [
+      {
+        "id": "ST-01",
+        "sourceId": "US-01",
+        "requirements": [
+          "FR-01",
+          "BR-01",
+          "NFR-01"
+        ],
+        "status": "ready",
+        "hasWrite": true,
+        "acceptanceCriteria": [
+          {
+            "id": "AC-01",
+            "kind": "happy"
+          },
+          {
+            "id": "AC-02",
+            "kind": "negative"
+          },
+          {
+            "id": "AC-03",
+            "kind": "permission"
+          },
+          {
+            "id": "AC-04",
+            "kind": "localization"
+          }
+        ],
+        "epic": "EP-01",
+        "sizeDays": 2
+      },
+      {
+        "id": "ST-02",
+        "sourceId": "US-02",
+        "requirements": [
+          "FR-02"
+        ],
+        "status": "draft",
+        "hasWrite": true,
+        "acceptanceCriteria": [
+          {
+            "id": "AC-05",
+            "kind": "happy"
+          },
+          {
+            "id": "AC-06",
+            "kind": "negative"
+          }
+        ],
+        "epic": "EP-02",
+        "sizeDays": 1
+      }
+    ],
+    "tasks": [
+      {
+        "id": "T-01",
+        "story": "ST-01",
+        "layer": "CS",
+        "module": "Vendor_CS"
+      },
+      {
+        "id": "T-02",
+        "story": "ST-01",
+        "layer": "BL",
+        "module": "Vendor_BL"
+      },
+      {
+        "id": "T-03",
+        "story": "ST-01",
+        "layer": "CW",
+        "module": "Vendor_CW"
+      },
+      {
+        "id": "T-04",
+        "story": "ST-01",
+        "layer": "FE",
+        "module": "Procurement_Front_End"
+      },
+      {
+        "id": "T-05",
+        "story": "ST-01",
+        "layer": "Manual"
+      },
+      {
+        "id": "T-06",
+        "story": "ST-02",
+        "layer": "BL",
+        "module": "Vendor_BL"
+      }
+    ],
+    "questions": [
+      {
+        "id": "Q-01",
+        "severity": "Blocker",
+        "status": "open",
+        "affects": [
+          "ST-02"
+        ]
+      },
+      {
+        "id": "Q-02",
+        "severity": "Major",
+        "status": "answered",
+        "affects": [
+          "ST-01"
+        ],
+        "answer": "Illustrative agreed rule recorded in the source register."
+      }
+    ],
+    "assumptions": [
+      {
+        "id": "A-01",
+        "severity": "Major",
+        "status": "unconfirmed",
+        "affects": [
+          "ST-01"
+        ]
+      }
+    ],
+    "stakeholders": [
+      {
+        "role": "Procurement Director",
+        "decisionAuthority": true
+      },
+      {
+        "role": "Procurement Section Head",
+        "decisionAuthority": false
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "valid register with locally blocked draft",
+      "exit": 0,
+      "patches": []
+    },
+    {
+      "name": "empty readiness register",
+      "exit": 1,
+      "patches": [],
+      "data": {}
+    },
+    {
+      "name": "null root",
+      "exit": 2,
+      "patches": [],
+      "data": null
+    },
+    {
+      "name": "array root",
+      "exit": 2,
+      "patches": [],
+      "data": []
+    },
+    {
+      "name": "wrong collection type",
+      "exit": 2,
+      "patches": [
+        {
+          "path": [
+            "requirements"
+          ],
+          "value": {}
+        }
+      ]
+    },
+    {
+      "name": "null story",
+      "exit": 2,
+      "patches": [
+        {
+          "path": [
+            "stories",
+            "0"
+          ],
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "scalar relationship",
+      "exit": 2,
+      "patches": [
+        {
+          "path": [
+            "stories",
+            "0",
+            "requirements"
+          ],
+          "value": "FR-01"
+        }
+      ]
+    },
+    {
+      "name": "missing requirement ID",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "requirements",
+            "0",
+            "id"
+          ],
+          "delete": true
+        }
+      ]
+    },
+    {
+      "name": "duplicate criterion within story",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "stories",
+            "0",
+            "acceptanceCriteria",
+            "1"
+          ],
+          "value": {
+            "id": "AC-01",
+            "kind": "happy"
+          }
+        }
+      ]
+    },
+    {
+      "name": "criterion ID reused across stories",
+      "exit": 0,
+      "patches": [
+        {
+          "path": [
+            "stories",
+            "1",
+            "acceptanceCriteria",
+            "0",
+            "id"
+          ],
+          "value": "AC-01"
+        }
+      ]
+    },
+    {
+      "name": "task has unknown requirement",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "tasks",
+            "0",
+            "requirements"
+          ],
+          "value": [
+            "FR-missing"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "blocker scope cannot be omitted",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "questions",
+            "0",
+            "affects"
+          ],
+          "delete": true
+        }
+      ]
+    },
+    {
+      "name": "global blocker affects ready story",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "questions",
+            "0",
+            "affects"
+          ],
+          "delete": true
+        },
+        {
+          "path": [
+            "questions",
+            "0",
+            "scope"
+          ],
+          "value": "global"
+        }
+      ]
+    },
+    {
+      "name": "answered question needs answer",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "questions",
+            "1",
+            "answer"
+          ],
+          "delete": true
+        }
+      ]
+    },
+    {
+      "name": "unknown question status",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "questions",
+            "0",
+            "status"
+          ],
+          "value": "resolved-ish"
+        }
+      ]
+    },
+    {
+      "name": "confirmed assumption needs owner and decision",
+      "exit": 1,
+      "patches": [
+        {
+          "path": [
+            "assumptions",
+            "0",
+            "status"
+          ],
+          "value": "confirmed"
+        }
+      ]
+    },
+    {
+      "name": "WF is a supported house process suffix",
+      "exit": 0,
+      "patches": [
+        {
+          "path": [
+            "tasks",
+            "5",
+            "layer"
+          ],
+          "value": "BPT"
+        },
+        {
+          "path": [
+            "tasks",
+            "5",
+            "module"
+          ],
+          "value": "Request_WF"
+        }
+      ]
+    }
+  ]
+}

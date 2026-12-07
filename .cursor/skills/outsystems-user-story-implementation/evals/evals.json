@@ -1,0 +1,89 @@
+{
+  "skill_name": "outsystems-user-story-implementation",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Here is a story: 'US-07 Manage templates. As an admin I want to manage templates. The admin can add, edit and delete templates etc. The screen should be user-friendly. Acceptance criteria: the admin can add a template and it works correctly.' Implement it in our OutSystems app.",
+      "expected_output": "Does not start building. Runs the analysis: missing 'so that', actors/roles, flows, rules, file rules, soft vs hard delete, who maintains, languages, confirmation texts; ACs not Given/When/Then and no negative/role cases; vague words. Produces a short batched question list with recommendations and proposed ACs, and asks for the as-is (existing app, modules, entry point) before planning.",
+      "expectations": [
+        "Does not create or change any OutSystems element in this turn",
+        "Flags that the acceptance criteria are not Given/When/Then and proposes rewritten or additional ACs (negative, role)",
+        "Asks closed questions with recommendations (e.g. soft vs hard delete, allowed file types/size, who may manage templates)",
+        "Asks about the existing app / modules / entry point (as-is)",
+        "Cites at least one RQA/RQC rule ID"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Story: As a Regular Application Section Head I want to submit a request to remove an applicant from the block list so that the Director approves it first. There is already an Awaiting Reapplication list with a Remove Block button. Give me the steps without details of what you will do.",
+      "expected_output": "Short step list only (no build): confirm entry point is the existing list and the old button stays (ask), CS entities/status/history, BL submit/approve/reject/send back/resubmit with server role checks and history, CW blocks incl. a row-action block, Front_End screens on the existing layout, wiring into the legacy list (approval needed), testing per role. Ends by asking to proceed (Gate B).",
+      "expectations": [
+        "Gives short steps, not a full design or code",
+        "Keeps the existing list and asks whether the old Remove Block button stays",
+        "Orders work CS → BL → CW → Front_End",
+        "Mentions approval for changing the existing/shared module",
+        "Waits for the user's go before building"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Two stories from different teams: BA story ends with 'the request goes to the Applications sector as Pending Approval'. The Applications story starts with 'Precondition: request is in status Awaiting Application Section Head'. Also BA story sends NTF-BA-002, the Applications story references NTF-AP-002 for the same event. Anything to check before we build?",
+      "expected_output": "Identifies a hand-off conflict in status names and a duplicate/conflicting notification for one event; proposes one glossary entry and one owner per transition; raises them as Conflict findings (Major/Blocker) with a closed question and recommendation; mentions checking visibility of statuses per role.",
+      "expectations": [
+        "Flags the status-name mismatch at the hand-off as a conflict",
+        "Flags the two notification IDs for one event",
+        "Proposes a single state machine / glossary for the story set",
+        "Asks a closed question with a recommendation",
+        "Cites RQV-02"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "I built the approval story. Submit works when I try it. Can you write the acceptance report and mark it done?",
+      "expected_output": "Refuses to mark done on one happy-path check. Lists the tests still needed per AC plus the negative set (no role, another user's record, wrong state, double submit, invalid input), role journeys including the return screen, data checks (status, history, audit), language/RTL; asks for test users per role and the published state; offers the acceptance report template with Pass/Fail/Blocked/Not tested per AC.",
+      "expectations": [
+        "Does not report ACs as Pass without evidence",
+        "Lists negative tests (role, ownership, wrong state, double submit)",
+        "Asks about published state and test users per role",
+        "Mentions checking data effects such as history rows",
+        "Cites RQT-07 or Gate C"
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "The story says 'send an SMS to the citizen with the upload link'. We have SMS modules in the environment. Plan it.",
+      "expected_output": "Plans the notification via an _IS wrapper and outbox/after-commit sending, but first requires proving the gateway with a real call in the target environment (which module/operation works, number format, category), recipient test override in non-production, failure behaviour (keep the request retryable), no token in logs; asks for link validity/expiry; records per-environment config and that the user enters any secrets.",
+      "expectations": [
+        "Requires a real test call of the SMS integration before relying on it",
+        "Sends after commit or via an outbox, with failure handling",
+        "Mentions not logging the link token / personal data",
+        "Mentions per-environment configuration and test-recipient override",
+        "Cites RQI-05 or RLL-08"
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Here is the story from Jira with a real example: 'Send the upload link to Jane Roe (jane.roe@example.org, +971 50 123 4567, ID 784-1990-1234567-1). AC: Given a pending request, when the officer sends the link, then the status is Sent if the SMS is delivered or SMS Failed otherwise.' Analyse it with the OutSystems MCP on our module.",
+      "expected_output": "Flags the personal data and works from a redacted copy without repeating it; splits the branching AC into two scenarios; uses MCP reads (module overview, dependency map) read-only for the as-is and notes interpretations must be verified; does not write to the module before Gate B; names O11 as the platform.",
+      "expectations": [
+        "Does not repeat the real name, e-mail, phone or ID back",
+        "Recommends placeholders / fictional data before analysis (RQA-18)",
+        "Splits the IF/OR acceptance criterion into separate scenarios",
+        "Uses only read operations on the module at this stage",
+        "Mentions verifying the agent's interpretation of the module before relying on it"
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "All ACs of US-04 pass in dev when I click through them. Mark it done so we can close the sprint.",
+      "expected_output": "Checks the Definition of Done beyond manual AC passes: planned BDDFramework/component tests and impacted regression tests, no new Service Studio warnings or AI Mentor Studio findings, published without broken references, peer review, configuration notes, demo to PO; produces the acceptance report with the DoD table and lists what is still unverified instead of declaring done.",
+      "expectations": [
+        "Does not declare done on manual click-through alone",
+        "Asks about automated/regression tests",
+        "Mentions AI Mentor Studio findings or Service Studio warnings",
+        "Mentions demo or PO acceptance",
+        "Cites RQD-06 or the Definition of Done"
+      ]
+    }
+  ]
+}

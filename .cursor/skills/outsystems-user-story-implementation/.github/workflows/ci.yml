@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: outsystems-user-story-implementation
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Skill consistency (frontmatter, links, rule IDs, hygiene)
+        working-directory: outsystems-user-story-implementation
+        env:
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+        run: node scripts/check_skill.mjs
+
+      - name: Script regression tests
+        working-directory: outsystems-user-story-implementation
+        run: node scripts/test.mjs
+
+      - name: Worked example is clean
+        working-directory: outsystems-user-story-implementation
+        run: |
+          node scripts/check-story.mjs examples/remove-block-approval/story.md
+          node scripts/check-traceability.mjs examples/remove-block-approval/traceability.json
+
+      - name: Evals file is valid JSON
+        working-directory: outsystems-user-story-implementation
+        run: node -e "JSON.parse(require('fs').readFileSync('evals/evals.json','utf8'))"
+
+      - name: Package the skill (smoke test)
+        working-directory: outsystems-user-story-implementation
+        run: |
+          git archive --format=zip --prefix=outsystems-user-story-implementation/ -o ../skill.zip HEAD
+          unzip -l ../skill.zip | grep -q "outsystems-user-story-implementation/SKILL.md"
+          ! unzip -l ../skill.zip | grep -q "\.github/"
+          ! unzip -l ../skill.zip | grep -q "\.private-names"

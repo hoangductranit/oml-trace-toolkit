@@ -1,0 +1,531 @@
+{
+  "project": "Remove Block Approval (example)",
+  "phase": "accept",
+  "gates": {
+    "A": {
+      "passed": true,
+      "date": "2026-11-13",
+      "by": "product owner"
+    },
+    "B": {
+      "passed": true,
+      "date": "2026-11-13",
+      "by": "product owner"
+    },
+    "C": {
+      "passed": false,
+      "date": "2026-11-19",
+      "by": "product owner",
+      "notes": "Illustrative verification report: an accepted criterion remains untested."
+    }
+  },
+  "questions": [
+    {
+      "id": "Q-01",
+      "severity": "Blocker",
+      "status": "answered",
+      "answer": "Add a row button to the existing list"
+    },
+    {
+      "id": "Q-02",
+      "severity": "Major",
+      "status": "answered",
+      "answer": "Reasons and statuses are editable entities, EN/AR"
+    },
+    {
+      "id": "Q-03",
+      "severity": "Major",
+      "status": "answered",
+      "answer": "Status entity lives in the shared request module"
+    },
+    {
+      "id": "Q-04",
+      "severity": "Major",
+      "status": "answered",
+      "answer": "Configurable submit/decide roles, deny by default"
+    },
+    {
+      "id": "Q-05",
+      "severity": "Major",
+      "status": "answered",
+      "answer": "Reuse the existing blob storage pattern"
+    },
+    {
+      "id": "Q-06",
+      "severity": "Minor",
+      "status": "assumed",
+      "answer": "No notifications in this release",
+      "assumptionAcceptedBy": "product owner"
+    }
+  ],
+  "stories": [
+    {
+      "id": "US-01",
+      "title": "Request to remove a reapplication block",
+      "acceptanceCriteria": [
+        {
+          "id": "AC1",
+          "text": "Given a Section Head and a blocked applicant, When I click Request to Remove Block, Then the form shows the applicant summary",
+          "status": "Given",
+          "tasks": [
+            "T-05",
+            "T-08",
+            "T-11"
+          ],
+          "tests": [
+            "TC-01"
+          ],
+          "result": "Pass",
+          "evidence": "screenshot 01"
+        },
+        {
+          "id": "AC2",
+          "text": "Given I am creating a request, When I submit without a reason, Then nothing is created and an inline message is shown",
+          "status": "Given",
+          "tasks": [
+            "T-05",
+            "T-08"
+          ],
+          "tests": [
+            "TC-02"
+          ],
+          "result": "Pass",
+          "evidence": "screenshot 02; 0 rows"
+        },
+        {
+          "id": "AC3",
+          "text": "Given a valid reason, When I submit, Then status is Pending Director Approval, assigned to the Director, applicant still blocked",
+          "status": "Given",
+          "tasks": [
+            "T-01",
+            "T-03",
+            "T-05"
+          ],
+          "tests": [
+            "TC-03"
+          ],
+          "result": "Pass",
+          "evidence": "request RBR-2026-00001; query 03"
+        },
+        {
+          "id": "AC4",
+          "text": "Given any action, When I view the history, Then I see action, user, time, comment, status change, newest first",
+          "status": "Given",
+          "tasks": [
+            "T-02",
+            "T-09"
+          ],
+          "tests": [
+            "TC-04"
+          ],
+          "result": "Pass",
+          "evidence": "screenshot 04 after sort fix D-03"
+        },
+        {
+          "id": "AC5",
+          "text": "Given I have no submit role, When I open the list, Then I don't see the button and a direct call is refused",
+          "status": "Given",
+          "tasks": [
+            "T-04",
+            "T-08"
+          ],
+          "tests": [
+            "TC-10"
+          ],
+          "result": "Pass",
+          "evidence": "screenshot 10; server log 10"
+        },
+        {
+          "id": "AC6",
+          "text": "Given Arabic or English, When the form and history are shown, Then labels, statuses and messages are in that language",
+          "status": "Given",
+          "tasks": [
+            "T-12"
+          ],
+          "tests": [
+            "TC-11"
+          ],
+          "result": "Blocked",
+          "owner": "product owner",
+          "notes": "Arabic translations must be entered manually (string table delivered)"
+        }
+      ],
+      "priority": "Must"
+    },
+    {
+      "id": "US-02",
+      "title": "Decide on a remove-block request",
+      "acceptanceCriteria": [
+        {
+          "id": "AC1",
+          "text": "Given Pending Director Approval, When the Director approves, Then the block is removed and the request is Approved",
+          "status": "Given",
+          "tasks": [
+            "T-06"
+          ],
+          "tests": [
+            "TC-05"
+          ],
+          "result": "Pass",
+          "evidence": "screenshot 05; applicant eligible"
+        },
+        {
+          "id": "AC2",
+          "text": "Given Pending Director Approval, When the Director rejects without a comment, Then the decision is refused",
+          "status": "Given",
+          "tasks": [
+            "T-06",
+            "T-10"
+          ],
+          "tests": [
+            "TC-06"
+          ],
+          "result": "Pass",
+          "evidence": "screenshot 06"
+        },
+        {
+          "id": "AC3",
+          "text": "Given Pending Director Approval, When the Director sends back with a comment, Then it is Returned for More Information and still blocked",
+          "status": "Given",
+          "tasks": [
+            "T-06",
+            "T-10"
+          ],
+          "tests": [
+            "TC-07"
+          ],
+          "result": "Pass",
+          "evidence": "screenshot 07"
+        },
+        {
+          "id": "AC4",
+          "text": "Given a returned request, When the Section Head resubmits, Then it is Pending Director Approval and history is kept",
+          "status": "Given",
+          "tasks": [
+            "T-07"
+          ],
+          "tests": [
+            "TC-08"
+          ],
+          "result": "Pass",
+          "evidence": "screenshot 08"
+        },
+        {
+          "id": "AC5",
+          "text": "Given I am not a Director, When I open the request, Then I don't see the decision panel and a direct call is refused",
+          "status": "Given",
+          "tasks": [
+            "T-04",
+            "T-10"
+          ],
+          "tests": [
+            "TC-09"
+          ],
+          "result": "Pass",
+          "evidence": "screenshot 09 after fix D-1"
+        },
+        {
+          "id": "AC-P1",
+          "text": "Given I submitted the request, When I try to approve it, Then I am refused",
+          "status": "Dropped",
+          "decision": "Illustrative scope decision: this proposed criterion was not accepted."
+        }
+      ],
+      "priority": "Must"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T-01",
+      "layer": "CS",
+      "module": "Shared request CS",
+      "elements": [
+        "RemoveBlockRequestStatus",
+        "CoreRequest.RemoveBlockRequestStatusId"
+      ],
+      "status": "done",
+      "doneCheck": "read back; approval A-1"
+    },
+    {
+      "id": "T-02",
+      "layer": "CS",
+      "module": "RBA_CS",
+      "elements": [
+        "RBA_Request",
+        "RBA_RequestHistory",
+        "RBA_RequestAttachment",
+        "RBA_RemovalReason",
+        "RBA_RoleConfig",
+        "CRUD wrappers"
+      ],
+      "status": "done",
+      "doneCheck": "read back; validation clean"
+    },
+    {
+      "id": "T-03",
+      "layer": "BL",
+      "module": "RBA_BL",
+      "elements": [
+        "Structures",
+        "RBA_EnsureStatuses"
+      ],
+      "status": "done",
+      "doneCheck": "statuses exist",
+      "dependsOn": [
+        "T-01",
+        "T-02"
+      ]
+    },
+    {
+      "id": "T-04",
+      "layer": "BL",
+      "module": "RBA_BL",
+      "elements": [
+        "RBA_CheckPermissions",
+        "RBA_GetCurrentUserPermissions"
+      ],
+      "status": "done",
+      "doneCheck": "unconfigured user denied",
+      "dependsOn": [
+        "T-02"
+      ]
+    },
+    {
+      "id": "T-05",
+      "layer": "BL",
+      "module": "RBA_BL",
+      "elements": [
+        "RBA_SubmitRequest",
+        "RBA_GetApplicantSummary"
+      ],
+      "status": "done",
+      "doneCheck": "valid / no reason / no role",
+      "dependsOn": [
+        "T-03",
+        "T-04"
+      ]
+    },
+    {
+      "id": "T-06",
+      "layer": "BL",
+      "module": "RBA_BL",
+      "elements": [
+        "RBA_ApproveRequest",
+        "RBA_RejectRequest",
+        "RBA_SendBackRequest"
+      ],
+      "status": "done",
+      "doneCheck": "each decision; wrong state",
+      "dependsOn": [
+        "T-05"
+      ]
+    },
+    {
+      "id": "T-07",
+      "layer": "BL",
+      "module": "RBA_BL",
+      "elements": [
+        "RBA_ResubmitRequest"
+      ],
+      "status": "done",
+      "doneCheck": "returns to Director",
+      "dependsOn": [
+        "T-06"
+      ]
+    },
+    {
+      "id": "T-08",
+      "layer": "CW",
+      "module": "RBA_CW",
+      "elements": [
+        "RBA_ApplicantSummary",
+        "RBA_RequestForm",
+        "RBA_RequestRowAction"
+      ],
+      "status": "done",
+      "doneCheck": "states render",
+      "dependsOn": [
+        "T-05"
+      ]
+    },
+    {
+      "id": "T-09",
+      "layer": "CW",
+      "module": "RBA_CW",
+      "elements": [
+        "RBA_RequestHistory"
+      ],
+      "status": "done",
+      "doneCheck": "newest first",
+      "dependsOn": [
+        "T-02"
+      ]
+    },
+    {
+      "id": "T-10",
+      "layer": "CW",
+      "module": "RBA_CW",
+      "elements": [
+        "RBA_DirectorDecision"
+      ],
+      "status": "done",
+      "doneCheck": "hidden for non-deciders",
+      "dependsOn": [
+        "T-06"
+      ]
+    },
+    {
+      "id": "T-11",
+      "layer": "FE",
+      "module": "RBA_Front_End",
+      "elements": [
+        "RequestRemoveBlock",
+        "DirectorReview",
+        "ResubmitRequest"
+      ],
+      "status": "done",
+      "doneCheck": "opens from entry point; roles",
+      "dependsOn": [
+        "T-08",
+        "T-10"
+      ]
+    },
+    {
+      "id": "T-12",
+      "layer": "X",
+      "module": "all RBA modules",
+      "elements": [
+        "locales en-US, ar-AE"
+      ],
+      "status": "done",
+      "doneCheck": "locales exist; string table delivered"
+    }
+  ],
+  "tests": [
+    {
+      "id": "TC-01",
+      "type": "Happy",
+      "result": "Pass",
+      "level": "ui",
+      "automated": false,
+      "evidence": "Illustrative evidence for TC-01; not a live test result."
+    },
+    {
+      "id": "TC-02",
+      "type": "Validation",
+      "result": "Pass",
+      "level": "component",
+      "automated": true,
+      "evidence": "Illustrative evidence for TC-02; not a live test result."
+    },
+    {
+      "id": "TC-03",
+      "type": "Happy",
+      "result": "Pass",
+      "level": "ui",
+      "automated": false,
+      "evidence": "Illustrative evidence for TC-03; not a live test result."
+    },
+    {
+      "id": "TC-04",
+      "type": "Data effect",
+      "result": "Pass",
+      "level": "component",
+      "automated": true,
+      "evidence": "Illustrative evidence for TC-04; not a live test result."
+    },
+    {
+      "id": "TC-05",
+      "type": "Happy",
+      "result": "Pass",
+      "level": "ui",
+      "automated": false,
+      "evidence": "Illustrative evidence for TC-05; not a live test result."
+    },
+    {
+      "id": "TC-06",
+      "type": "Validation",
+      "result": "Pass",
+      "level": "component",
+      "automated": true,
+      "evidence": "Illustrative evidence for TC-06; not a live test result."
+    },
+    {
+      "id": "TC-07",
+      "type": "Happy",
+      "result": "Pass",
+      "level": "ui",
+      "automated": false,
+      "evidence": "Illustrative evidence for TC-07; not a live test result."
+    },
+    {
+      "id": "TC-08",
+      "type": "Happy",
+      "result": "Pass",
+      "level": "ui",
+      "automated": false,
+      "evidence": "Illustrative evidence for TC-08; not a live test result."
+    },
+    {
+      "id": "TC-09",
+      "type": "Role",
+      "result": "Pass",
+      "level": "ui",
+      "automated": false,
+      "evidence": "Illustrative evidence for TC-09; not a live test result."
+    },
+    {
+      "id": "TC-10",
+      "type": "Role",
+      "result": "Pass",
+      "level": "ui",
+      "automated": false,
+      "evidence": "Illustrative evidence for TC-10; not a live test result."
+    },
+    {
+      "id": "TC-11",
+      "type": "Language/RTL",
+      "result": "Blocked",
+      "level": "manual",
+      "automated": false
+    }
+  ],
+  "manualSteps": [
+    {
+      "description": "Publish shared CS, RBA_CS, RBA_BL, RBA_CW, RBA_Front_End, legacy CW, legacy Front_End in this order",
+      "status": "done",
+      "evidence": "Illustrative completed handoff; not a live deployment."
+    },
+    {
+      "description": "Drop RBA_RequestRowAction into the legacy list row with ApplicantId and IsBlocked bindings",
+      "status": "done",
+      "evidence": "Illustrative completed handoff; not a live deployment."
+    },
+    {
+      "description": "Enter Arabic translations from the delivered string table",
+      "status": "done",
+      "evidence": "Illustrative completed handoff; not a live deployment."
+    },
+    {
+      "description": "Configure submit/decide roles in the Role Permissions screen",
+      "status": "done",
+      "evidence": "Illustrative completed handoff; not a live deployment."
+    }
+  ],
+  "specPack": "docs/stories/remove-block-approval/",
+  "dod": {
+    "publishedWithoutBrokenReferences": true,
+    "noNewWarnings": true,
+    "noNewAiMentorFindings": true,
+    "peerReviewed": true,
+    "regressionPassed": true,
+    "configDocumented": true,
+    "demoed": true
+  },
+  "exampleOnly": true,
+  "baseline": {
+    "sourceRevision": "illustrative-v1",
+    "applicationVersion": "illustrative-v1",
+    "environment": "synthetic-fixture"
+  }
+}

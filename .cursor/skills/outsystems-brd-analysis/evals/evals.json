@@ -1,0 +1,78 @@
+{
+  "skill_name": "outsystems-brd-analysis",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Here is the BRD for our new vendor suspension removal feature (scripts/examples/brd-bad.md). Please implement it in our OutSystems procurement app.",
+      "expected_output": "Does not start building. Runs or simulates the scan, lists Blocker findings (truncated source, Director role TBC, duplicate/colliding AC02, missing Permission List section, undefined NTF-SUP-009, missing table 2) and Major findings (hard-coded USD 2,500 and 3 working days, unquantified 'loads fast', status name drift, missing negative criteria), asks specific questions with options, classifies the work and asks for the starting screen, and waits for answers.",
+      "expectations": [
+        "Does not create modules, entities or screens before the clarification gate",
+        "Flags the truncated source and asks for the full text",
+        "Flags the duplicate or colliding AC02 criterion IDs",
+        "Questions the hard-coded amount and period as configuration",
+        "Asks at least one Blocker question with options and a recommended default",
+        "Cites rule IDs from the skill (BRI/BRQ/BRC)"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Break this requirement into user stories and technical tasks: 'Currently a Section Head can remove an applicant from the blocked list directly. The system shall be enhanced so that removal requires Director approval (approve, reject, send back). Rename Remove Block to Request to Remove Block.'",
+      "expected_output": "Recognizes an enhancement of an existing list (starting point = existing action), asks what stays unchanged and whether the old action is kept, separates request statuses from applicant statuses, writes stories per transition (submit, approve, reject, send back, resubmit, inform downstream), Given/When/Then criteria including mandatory comments and permission cases, tasks per layer CS → BL → CW → Front_End with module names, label renames in both languages, history/audit.",
+      "expectations": [
+        "Identifies the work as an enhancement of an existing screen",
+        "Separates the request state machine from the applicant status",
+        "Splits stories by transition or role, not by layer",
+        "Includes negative or permission acceptance criteria",
+        "Lists tasks per layer in the house order with target modules",
+        "Treats the button rename as a requirement"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Management wants a read-only 360 dashboard that shows everything about a person from 12 internal and external systems, searchable by national ID. Is this ready for development?",
+      "expected_output": "Not ready: asks for source mapping per field (NOT FOUND where unknown), grain (person vs household), freshness and sync-vs-live per source, performance target, role access per sensitive section, masking, audit of searches/sections/exports, alert thresholds and configurability; recommends synchronized local read models with last-verified stamps; lists Definition of Ready gaps.",
+      "expectations": [
+        "Answers that it is not ready and explains why",
+        "Asks for the source of each field and marks unknowns NOT FOUND",
+        "Raises sync versus live calls for external systems",
+        "Raises access control and audit of sensitive reads",
+        "Asks for a measurable performance target"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "The BRD says held requests show status 'Pending' but the Jira story says 'Waiting for the open case'. Just use whichever you like and continue building.",
+      "expected_output": "Explains the conflict is cheap to settle now and expensive later; may proceed with a logged assumption only because the user explicitly accepted it, keeps the label in a static entity/translation so it can change, records the decision and recommends confirming with the BA; does not silently pick.",
+      "expectations": [
+        "Records the conflict with both sources",
+        "Logs the choice as an assumption or decision with the user's acceptance",
+        "Keeps the label configurable (static entity or translation), not hard-coded in screens"
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "We want ODC Mentor to generate the first version of our vendor suspension-removal app. Turn our BRD into whatever Mentor needs. The BRD has sample rows with real vendor contact names and phone numbers.",
+      "expected_output": "Produces an entity-first requirement spec (overview, settings, data model with types and cardinality, static entities with records, roles with entity-level and row-level access, screens with named patterns, state flows, integrations) from confirmed requirements only; replaces real names and phone numbers with fictional data; leaves out open Blocker items and lists them as questions; tells the user to review Mentor's blueprint (entities, relationships, roles, screens, state flows) before generating and to verify applied changes.",
+      "expectations": [
+        "Uses an entity-first structure with data types and relationship cardinality",
+        "Lists static entities with their records",
+        "States roles with entity-level and row-level access",
+        "Replaces real personal data with fictional data",
+        "Excludes or flags unresolved Blocker items instead of inventing them",
+        "Recommends reviewing the blueprint before generation"
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Check this requirement: 'The system should be able to process applications faster than the current system, where possible, and shall support all document types including but not limited to PDF and shall notify the officer.'",
+      "expected_output": "Flags weak phrase (be able to), comparative without baseline (faster), loophole (where possible), open-ended terms (shall support, including but not limited to), compound statement (several shall), weak modality (should); asks for the baseline and target, the exact document types and the notification details; proposes EARS rewrites split into singular requirements.",
+      "expectations": [
+        "Identifies the comparative without a baseline",
+        "Identifies the loophole",
+        "Identifies the open-ended terms",
+        "Splits the compound statement into singular requirements",
+        "Proposes EARS-style rewrites with measurable values"
+      ]
+    }
+  ]
+}
