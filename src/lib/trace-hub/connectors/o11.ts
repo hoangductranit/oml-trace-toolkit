@@ -82,7 +82,7 @@ export const serviceStudioConnector: Connector = {
     let open: unknown;
     try {
       open = await mcpCall(url, "listOpenModules", {});
-    } catch (error) {
+    } catch {
       throw new ConnectorError(
         `Service Studio did not answer on ${url}.`,
         "Open Service Studio, start its MCP server (Tools, then the MCP server entry), and confirm the port in the hub's connection settings. Nothing else is needed: the connection is local, so there is no token.",

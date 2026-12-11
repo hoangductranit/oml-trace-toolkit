@@ -24,7 +24,6 @@ import {
   findReferences,
   hubOverview,
   listExtractionGaps,
-  listFindings,
   listPortfolios,
   listSyncState,
   loadPortfolio,

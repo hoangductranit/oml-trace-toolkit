@@ -1,0 +1,77 @@
+import { assertSameOrigin, hubDb, jsonError } from "@/lib/trace-hub/server";
+import { indexPortfolio, writeFindings } from "@/lib/trace-hub/db/indexer";
+import { activePortfolioId, loadPortfolio, setActivePortfolio } from "@/lib/trace-hub/db/queries";
+import { parseFile } from "@/lib/trace-hub/parsers";
+import { analyzePortfolio } from "@/lib/trace-hub/analyzer";
+import type { OmlModule, Platform, Portfolio } from "@/lib/trace-hub/types";
+
+const MAX_BYTES = 200 * 1024 * 1024;
+
+/**
+ * Offline import: a module export, an application package, a model XML or a hub
+ * snapshot. The file is parsed in memory and never written to disk, so nothing
+ * from a customer environment is left behind in the repository.
+ */
+export async function POST(request: Request) {
+  try {
+    assertSameOrigin(request);
+    const form = await request.formData();
+    const files = form.getAll("files").filter((entry): entry is File => entry instanceof File);
+    if (files.length === 0) throw new Error("Choose at least one file to import.");
+
+    const platform = (form.get("platform") as Platform | null) ?? undefined;
+    const app = (form.get("app") as string | null) ?? undefined;
+    const db = hubDb();
+    const portfolioId = (form.get("portfolio") as string | null) ?? activePortfolioId(db) ?? "local";
+    const existing = loadPortfolio(db, portfolioId);
+
+    const modules: OmlModule[] = existing ? [...existing.modules] : [];
+    const notes: string[] = [];
+    let snapshot: Portfolio | undefined;
+
+    for (const file of files) {
+      if (file.size > MAX_BYTES) {
+        notes.push(`${file.name}: skipped, larger than ${MAX_BYTES / 1024 / 1024} MB.`);
+        continue;
+      }
+      const parsed = parseFile(Buffer.from(await file.arrayBuffer()), {
+        fileName: file.name,
+        platform,
+        app,
+      });
+      notes.push(...parsed.notes);
+      if (parsed.portfolio) snapshot = parsed.portfolio;
+      for (const mod of parsed.modules) {
+        const index = modules.findIndex((m) => m.name.toLowerCase() === mod.name.toLowerCase());
+        if (index >= 0) modules[index] = mod;
+        else modules.push(mod);
+      }
+    }
+
+    if (modules.length === 0) {
+      return Response.json({ notes, modules: 0, findings: 0, aiTokensUsed: 0 });
+    }
+
+    const portfolio: Portfolio = {
+      id: portfolioId,
+      name: snapshot?.name ?? existing?.name ?? "Imported modules",
+      syncedAt: new Date().toISOString(),
+      environment: snapshot?.environment ?? existing?.environment,
+      modules,
+    };
+    const indexed = indexPortfolio(db, portfolio, "replace");
+    setActivePortfolio(db, portfolioId);
+    const analysis = analyzePortfolio(portfolio);
+    writeFindings(db, portfolioId, analysis.findings);
+
+    return Response.json({
+      ...indexed,
+      notes,
+      modules: portfolio.modules.length,
+      findings: analysis.findings.length,
+      bySeverity: analysis.bySeverity,
+    });
+  } catch (error) {
+    return jsonError(error);
+  }
+}

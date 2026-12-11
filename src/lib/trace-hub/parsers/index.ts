@@ -58,7 +58,7 @@ export function parseFile(buf: Buffer, opts: ParseFileOptions): ParseFileResult 
   switch (format) {
     case "oml": {
       const inspection = inspectOmlBinary(buf);
-      const module = parseOmlBinary(buf, {
+      const parsed = parseOmlBinary(buf, {
         name: path.basename(opts.fileName).replace(/\.oml$/i, ""),
         platform: opts.platform,
         app: opts.app,
@@ -66,7 +66,7 @@ export function parseFile(buf: Buffer, opts: ParseFileOptions): ParseFileResult 
       });
       return {
         format,
-        modules: [module],
+        modules: [parsed],
         notes: [
           `${opts.fileName}: ${(buf.length / 1024).toFixed(0)} KB, ` +
             `${inspection.fragments.length} readable fragment(s)` +
