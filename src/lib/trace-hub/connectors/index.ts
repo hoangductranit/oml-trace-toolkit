@@ -3,6 +3,7 @@ import path from "node:path";
 import { hubDir } from "../db/connection";
 import type { Connector, ConnectionProfile, ConnectorContext, ConnectorResult } from "./types";
 import { odcConnector } from "./odc";
+import { odcMcpConnector } from "./odc-mcp";
 import { lifeTimeConnector, serviceCenterConnector, serviceStudioConnector } from "./o11";
 
 import { normalizeHost } from "./types";
@@ -10,10 +11,15 @@ import { readStoredSecret, storedSecretNames } from "./vault";
 
 export * from "./types";
 export * from "./vault";
+export * from "./oauth";
+export * from "./oauth-store";
+export * from "./mcp-client";
 export { odcConnector } from "./odc";
+export { odcMcpConnector } from "./odc-mcp";
 export { lifeTimeConnector, serviceCenterConnector, serviceStudioConnector } from "./o11";
 
 export const CONNECTORS: Connector[] = [
+  odcMcpConnector,
   serviceStudioConnector,
   lifeTimeConnector,
   serviceCenterConnector,

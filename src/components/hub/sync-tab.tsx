@@ -27,12 +27,28 @@ interface CredentialHelp {
   url?: string;
 }
 
+interface SignInHelp {
+  summary: string;
+  steps: string[];
+}
+
+interface SignInState {
+  signedIn: boolean;
+  host?: string;
+  signedInAt?: string;
+  expiresAt?: number;
+  renewable: boolean;
+  pending?: { authorizeUrl: string; startedAt: string; redirectUri: string };
+  store: string;
+}
+
 interface Connector {
   kind: string;
   label: string;
   depth: string;
   requiredSecrets: { env: string; description: string }[];
   credentialHelp?: CredentialHelp;
+  signIn?: SignInHelp;
 }
 
 interface SecretStatus {
@@ -50,9 +66,15 @@ interface Profile {
   mcpUrl?: string;
   lastSyncAt?: string;
   lastSyncModules?: number;
-  connector: { label: string; depth: string; credentialHelp?: CredentialHelp };
+  connector: {
+    label: string;
+    depth: string;
+    credentialHelp?: CredentialHelp;
+    signIn?: SignInHelp;
+  };
   secrets: SecretStatus[];
   missingSecrets: { env: string; description: string }[];
+  signInState?: SignInState;
 }
 
 const SOURCE_LABEL: Record<SecretStatus["source"], string> = {
@@ -70,7 +92,7 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
   }>(`/api/hub/connections?v=${version}`);
   const connectors = connections.data?.connectors ?? [];
   const profiles = connections.data?.profiles ?? [];
-  const [kind, setKind] = useState("odc");
+  const [kind, setKind] = useState("odc-mcp");
   const [host, setHost] = useState("");
   const [label, setLabel] = useState("");
   const [newSecrets, setNewSecrets] = useState<Record<string, string>>({});
@@ -369,7 +391,7 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
                 placeholder={
                   kind === "o11-service-studio"
                     ? "127.0.0.1:19000"
-                    : kind === "odc"
+                    : kind.startsWith("odc")
                       ? "mytenant.outsystems.dev"
                       : "lifetime.mycompany.com"
                 }
@@ -428,6 +450,21 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
                   </div>
                 ))}
               </div>
+            </div>
+          ) : selected?.signIn ? (
+            <div className="space-y-2 rounded-lg border border-emerald-600/30 bg-emerald-500/5 p-3">
+              <div className="flex items-start gap-2">
+                <ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <p className="text-sm">
+                  <span className="font-medium">No key or secret.</span>{" "}
+                  <span className="text-muted-foreground">{selected.signIn.summary}</span>
+                </p>
+              </div>
+              <ol className="text-muted-foreground ml-6 list-decimal space-y-1 text-sm">
+                {selected.signIn.steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
             </div>
           ) : selected?.credentialHelp ? (
             <div className="bg-muted/40 flex items-start gap-2 rounded-lg border p-3">
@@ -501,11 +538,41 @@ function ConnectionRow({
   onSaved: () => void;
   act: <T>(id: string, run: () => Promise<T>) => Promise<T | undefined>;
 }) {
-  const needsCredentials = profile.missingSecrets.length > 0;
+  const signInHelp = profile.connector.signIn;
+  const signedIn = profile.signInState?.signedIn ?? false;
+  const needsCredentials = signInHelp ? !signedIn : profile.missingSecrets.length > 0;
   const [open, setOpen] = useState(needsCredentials);
   const [values, setValues] = useState<Record<string, string>>({});
+  const [authorizeUrl, setAuthorizeUrl] = useState(profile.signInState?.pending?.authorizeUrl ?? "");
+  const [callback, setCallback] = useState("");
   const help = profile.connector.credentialHelp;
   const stored = profile.secrets.filter((secret) => secret.source === "stored");
+
+  async function beginSignIn() {
+    const started = await act(`${profile.id}-signin`, () =>
+      postJson<{ authorizeUrl: string; redirectUri: string; pasteBack: boolean }>(
+        "/api/hub/oauth/start",
+        { profileId: profile.id, port: window.location.port || undefined },
+      ),
+    );
+    if (started) {
+      setAuthorizeUrl(started.authorizeUrl);
+      // The tenant's login page has to open in the person's own browser; a
+      // blocked popup is why the link stays on screen as well.
+      window.open(started.authorizeUrl, "_blank", "noopener,noreferrer");
+    }
+  }
+
+  async function finishSignIn() {
+    const done = await act(`${profile.id}-signin`, () =>
+      postJson<{ host: string }>("/api/hub/oauth", { profileId: profile.id, callback }),
+    );
+    if (done) {
+      setCallback("");
+      setAuthorizeUrl("");
+      onSaved();
+    }
+  }
 
   async function save() {
     await act(`${profile.id}-secrets`, async () => {
@@ -537,7 +604,21 @@ function ConnectionRow({
               ? ` · last synced ${new Date(profile.lastSyncAt).toLocaleString()} (${num(profile.lastSyncModules)} modules)`
               : " · never synced"}
           </p>
-          {profile.secrets.length > 0 ? (
+          {signInHelp ? (
+            signedIn ? (
+              <p className="text-xs text-emerald-600 dark:text-emerald-400">
+                signed in to {profile.signInState?.host}
+                {profile.signInState?.signedInAt
+                  ? ` on ${new Date(profile.signInState.signedInAt).toLocaleString()}`
+                  : ""}
+                {profile.signInState?.renewable ? " · renews itself" : ""}
+              </p>
+            ) : (
+              <p className="text-muted-foreground text-xs">
+                not signed in yet · no key or secret needed
+              </p>
+            )
+          ) : profile.secrets.length > 0 ? (
             <p className="text-muted-foreground text-xs">
               {profile.secrets
                 .map((secret) => `${secret.env} ${SOURCE_LABEL[secret.source]}`)
@@ -548,7 +629,16 @@ function ConnectionRow({
           )}
         </div>
         <div className="flex items-center gap-2">
-          {profile.secrets.length > 0 ? (
+          {signInHelp ? (
+            <Button
+              size="sm"
+              variant={signedIn ? "outline" : "default"}
+              onClick={() => setOpen((value) => !value)}
+            >
+              <ShieldCheck />
+              {signedIn ? "Sign-in" : "Sign in with OutSystems"}
+            </Button>
+          ) : profile.secrets.length > 0 ? (
             <Button size="sm" variant="outline" onClick={() => setOpen((value) => !value)}>
               <KeyRound />
               {needsCredentials ? "Enter credentials" : "Credentials"}
@@ -560,7 +650,11 @@ function ConnectionRow({
             onClick={onSync}
             disabled={busy === profile.id || needsCredentials}
             title={
-              needsCredentials ? "Enter this connection's credentials first" : "Read this environment"
+              needsCredentials
+                ? signInHelp
+                  ? "Sign in to this tenant first"
+                  : "Enter this connection's credentials first"
+                : "Read this environment"
             }
           >
             {busy === profile.id ? <Loader2 className="animate-spin" /> : <RefreshCw />}
@@ -583,7 +677,101 @@ function ConnectionRow({
         </div>
       </div>
 
-      {open && profile.secrets.length > 0 ? (
+      {open && signInHelp ? (
+        <div className="bg-muted/40 space-y-3 rounded-md border p-3">
+          <p className="text-muted-foreground text-sm">{signInHelp.summary}</p>
+
+          {signedIn ? (
+            <div className="space-y-2 text-sm">
+              <p>
+                The hub holds a sign-in for <span className="font-medium">{profile.signInState?.host}</span>
+                {profile.signInState?.expiresAt
+                  ? `, good until ${new Date(profile.signInState.expiresAt).toLocaleTimeString()}`
+                  : ""}
+                {profile.signInState?.renewable
+                  ? ", and renews it on its own before each sync."
+                  : ". It has no refresh token, so it will ask again when it lapses."}
+              </p>
+              <p className="text-muted-foreground text-xs">
+                The tokens sit in <code>{profile.signInState?.store}</code>, owner-only and outside the
+                repository. They are never sent back to this page.
+              </p>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  void act(`${profile.id}-signin`, async () => {
+                    await fetch(`/api/hub/oauth?id=${encodeURIComponent(profile.id)}`, {
+                      method: "DELETE",
+                    });
+                    onSaved();
+                  })
+                }
+              >
+                <Trash2 />
+                Sign out
+              </Button>
+            </div>
+          ) : (
+            <>
+              <ol className="text-muted-foreground ml-4 list-decimal space-y-1 text-sm">
+                {signInHelp.steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+              <Button
+                size="sm"
+                onClick={() => void beginSignIn()}
+                disabled={busy === `${profile.id}-signin` || !profile.host}
+              >
+                {busy === `${profile.id}-signin` ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
+                {authorizeUrl ? "Open the login page again" : "Sign in with OutSystems"}
+              </Button>
+
+              {authorizeUrl ? (
+                <div className="space-y-2 border-t pt-3">
+                  <a
+                    className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline"
+                    href={authorizeUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open {profile.host}&apos;s login page <ExternalLink className="size-3.5" />
+                  </a>
+                  <p className="text-muted-foreground text-sm">
+                    The tenant only ever sends the sign-in back to a loopback address on the machine
+                    running this hub. If that machine is this one, the tab finishes by itself and this
+                    row turns green. If it is not — the hub is on a server and your browser is not —
+                    the tab will fail to load; copy the whole address it tried and paste it here.
+                  </p>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="min-w-[18rem] flex-1 space-y-1.5">
+                      <Label htmlFor={`${profile.id}-callback`}>Address you landed on</Label>
+                      <Input
+                        id={`${profile.id}-callback`}
+                        value={callback}
+                        onChange={(event) => setCallback(event.target.value)}
+                        placeholder="http://127.0.0.1:4398/api/hub/oauth/callback?code=…&state=…"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </div>
+                    <Button
+                      size="sm"
+                      onClick={() => void finishSignIn()}
+                      disabled={busy === `${profile.id}-signin` || callback.trim().length === 0}
+                    >
+                      Finish sign-in
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
+
+      {open && !signInHelp && profile.secrets.length > 0 ? (
         <div className="bg-muted/40 space-y-3 rounded-md border p-3">
           {help ? (
             <div className="space-y-1.5 text-sm">

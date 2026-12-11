@@ -50,6 +50,13 @@ import {
   vaultLocation,
   type ConnectionProfile,
 } from "../src/lib/trace-hub/connectors";
+import {
+  completeSignIn,
+  forgetSignIn,
+  loopbackRedirect,
+  signInStatus,
+  startSignIn,
+} from "../src/lib/trace-hub/connectors/oauth-store";
 import type { Portfolio } from "../src/lib/trace-hub/types";
 
 interface Args {
@@ -492,9 +499,9 @@ function cmdConnect(args: Args): void {
   const profile: ConnectionProfile = {
     id: (args.flags.id as string) ?? kind.replace(/^o11-/, ""),
     label: (args.flags.label as string) ?? kind,
-    platform: kind === "odc" ? "ODC" : "O11",
+    platform: kind.startsWith("odc") ? "ODC" : "O11",
     kind,
-    portfolioId: (args.flags.portfolio as string) ?? (kind === "odc" ? "odc" : "o11"),
+    portfolioId: (args.flags.portfolio as string) ?? (kind.startsWith("odc") ? "odc" : "o11"),
     host: normalizeHost(args.flags.host as string | undefined),
     mcpUrl: args.flags["mcp-url"] as string | undefined,
     environment: args.flags.environment as string | undefined,
@@ -506,7 +513,12 @@ function cmdConnect(args: Args): void {
   const connector = CONNECTORS.find((c) => c.kind === kind);
   out(`Saved connection "${profile.id}" to ${path.join(hubDir(), "connections.json")}.`);
   out(`Reads: ${connector?.depth}`);
-  if (connector && connector.requiredSecrets.length > 0) {
+  if (connector?.signIn) {
+    out();
+    out(connector.signIn.summary);
+    out();
+    out(`Sign in once with: npm run hub -- signin ${profile.id}`);
+  } else if (connector && connector.requiredSecrets.length > 0) {
     out();
     out("It needs these credentials:");
     for (const secret of connector.requiredSecrets) out(`  ${secret.env}: ${secret.description}`);
@@ -516,6 +528,143 @@ function cmdConnect(args: Args): void {
   }
   out();
   out(`Then: npm run hub -- sync ${profile.id}`);
+}
+
+/**
+ * Browser sign-in, for the one connector that takes no credential.
+ *
+ * The hub listens on a loopback port of its own, which is the only kind of
+ * callback the tenant's authorization server accepts, prints the login page to
+ * open, and waits. Where no browser can reach this machine, `--paste` takes the
+ * address the browser landed on instead.
+ */
+async function cmdSignIn(args: Args): Promise<void> {
+  const id = args.positional[0];
+  const profiles = loadProfiles().filter((profile) => connectorFor(profile.kind).signIn);
+  if (!id) {
+    fail(
+      "Name the connection to sign in.",
+      profiles.length > 0
+        ? profiles.map((p) => `  ${p.id}: ${p.label} (${p.host ?? "no host"})`).join("\n")
+        : "Make one first: hub connect --kind odc-mcp --host mytenant.outsystems.dev",
+    );
+  }
+  const profile = loadProfiles().find((p) => p.id === id);
+  if (!profile) fail(`No connection called ${id}.`);
+  const connector = connectorFor(profile!.kind);
+  if (!connector.signIn) {
+    fail(
+      `${connector.label} does not sign in through a browser.`,
+      `It takes a credential instead: npm run hub -- credentials ${profile!.id}`,
+    );
+  }
+  if (!profile!.host) fail(`${profile!.id} has no tenant host.`);
+
+  if (args.flags.forget) {
+    forgetSignIn(profile!.id);
+    out(`Signed out of ${profile!.id} and dropped its tokens.`);
+    return;
+  }
+  if (args.flags.status) {
+    const status = signInStatus(profile!.id);
+    out(
+      status.signedIn
+        ? `${profile!.id}: signed in to ${status.host} on ${status.signedInAt}${status.renewable ? ", renews itself" : ""}.`
+        : `${profile!.id}: not signed in.`,
+    );
+    out(`Tokens: ${status.store}`);
+    return;
+  }
+
+  const http = await import("node:http");
+  const paste = args.flags.paste === true;
+
+  // The listener comes up first, so the port in the callback is one that is
+  // actually being watched.
+  let settle: ((url: string | null) => void) | undefined;
+  const landed = new Promise<string | null>((resolve) => {
+    settle = resolve;
+  });
+  const server = paste
+    ? undefined
+    : http.createServer((request, response) => {
+        const url = `http://127.0.0.1/${request.url ?? ""}`;
+        const done = new URL(url).searchParams.has("code");
+        response.writeHead(done ? 200 : 400, { "content-type": "text/plain; charset=utf-8" });
+        response.end(
+          done
+            ? "Signed in. You can close this tab and go back to the terminal.\n"
+            : "That address carries no sign-in code.\n",
+        );
+        if (done) settle?.(`http://127.0.0.1${request.url ?? ""}`);
+      });
+
+  const port = await new Promise<number>((resolve, reject) => {
+    if (!server) {
+      resolve(Number(args.flags.port ?? 4398));
+      return;
+    }
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      resolve(typeof address === "object" && address ? address.port : 4398);
+    });
+  });
+
+  try {
+    const started = await startSignIn({
+      profileId: profile!.id,
+      host: profile!.host!,
+      redirectUri: loopbackRedirect(port),
+    });
+
+    out(`${connector.signIn!.summary}`);
+    out();
+    out("Open this in your browser and sign in as yourself:");
+    out(`  ${started.authorizeUrl}`);
+    out();
+
+    if (args.flags.open !== false && !paste) {
+      const { spawn } = await import("node:child_process");
+      const opener =
+        process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
+      try {
+        spawn(opener, [started.authorizeUrl], { stdio: "ignore", detached: true }).unref();
+      } catch {
+        /* no browser on this machine; the URL above is the fallback */
+      }
+    }
+
+    const callback = paste
+      ? await withPrompt(async (ask) =>
+          (await ask("Paste the address the browser landed on: ")).trim(),
+        )
+      : await Promise.race([
+          landed,
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 5 * 60_000)),
+        ]);
+
+    if (!callback) {
+      fail(
+        paste ? "Nothing was pasted, so the sign-in was not finished." : "No sign-in arrived within five minutes.",
+        paste
+          ? `Run it again and paste the whole address, including the code: npm run hub -- signin ${profile!.id} --paste`
+          : `If your browser is not on this machine, run it again with --paste: npm run hub -- signin ${profile!.id} --paste`,
+      );
+    }
+
+    const signIn = await completeSignIn(profile!.id, callback!);
+    out(`Signed in to ${signIn.host}.`);
+    out(
+      signIn.tokens.refreshToken
+        ? "The hub keeps the refresh token locally and renews the access token itself, so this is the only sign-in."
+        : "The tenant gave no refresh token, so the hub will ask again when this one lapses.",
+    );
+    out();
+    out(`Then: npm run hub -- sync ${profile!.id}`);
+  } finally {
+    server?.close();
+  }
 }
 
 /**
@@ -741,6 +890,8 @@ function cmdHelp(): void {
   out("  seed                            load the demo portfolio");
   out("  import <file>... [--allow-o11]  .oml, .oap, .osp, .zip, model XML or snapshot JSON");
   out("  connect --kind <connector>      save a connection");
+  out("  signin <connection>             sign in through the browser; no key or secret");
+  out("                                  (--paste when the browser is on another machine)");
   out("  credentials <connection>        type its credentials once (--show, --forget)");
   out("  sync [<connection>] [--full]    read an environment; delta by default");
   out("  remove <module>... | --imported  take modules and their findings back out");
@@ -772,8 +923,11 @@ async function main(): Promise<void> {
         cmdConnect(args);
         break;
       case "credentials":
-      case "login":
         await cmdCredentials(args);
+        break;
+      case "signin":
+      case "login":
+        await cmdSignIn(args);
         break;
       case "analyze":
       case "audit":

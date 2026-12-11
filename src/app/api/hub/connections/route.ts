@@ -13,6 +13,7 @@ import {
   vaultLocation,
 } from "@/lib/trace-hub/connectors";
 import type { ConnectionProfile, ConnectorKind } from "@/lib/trace-hub/connectors";
+import { forgetSignIn, signInStatus } from "@/lib/trace-hub/connectors/oauth-store";
 
 function describe(profile: ConnectionProfile) {
   const connector = connectorFor(profile.kind);
@@ -28,9 +29,11 @@ function describe(profile: ConnectionProfile) {
             url: connector.credentialHelp.url?.({ host: profile.host }),
           }
         : undefined,
+      signIn: connector.signIn,
     },
     secrets: secretSources(profile),
     missingSecrets: missingSecrets(profile),
+    signInState: connector.signIn ? signInStatus(profile.id) : undefined,
   };
 }
 
@@ -49,6 +52,7 @@ export async function GET(request: Request) {
               steps: connector.credentialHelp.steps,
             }
           : undefined,
+        signIn: connector.signIn,
       })),
       profiles: loadProfiles().map(describe),
       credentialStore: vaultLocation(),
@@ -92,7 +96,7 @@ export async function POST(request: Request) {
       id,
       kind: body.kind,
       label: body.label ?? host ?? body.kind,
-      platform: body.platform ?? (body.kind === "odc" ? "ODC" : "O11"),
+      platform: body.platform ?? (body.kind.startsWith("odc") ? "ODC" : "O11"),
       host: body.kind === "o11-service-studio" ? undefined : host,
       environment: body.environment,
       mcpUrl,
@@ -123,10 +127,12 @@ export async function DELETE(request: Request) {
 
     if (params.get("scope") === "secrets") {
       forgetSecrets(id);
+      forgetSignIn(id);
       return Response.json({ profiles: loadProfiles().map(describe) });
     }
 
     forgetSecrets(id);
+    forgetSignIn(id);
     return Response.json({ profiles: removeProfile(id).map(describe) });
   } catch (error) {
     return jsonError(error);

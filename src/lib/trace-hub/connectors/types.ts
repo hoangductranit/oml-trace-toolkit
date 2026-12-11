@@ -11,7 +11,8 @@ export type ConnectorKind =
   | "o11-service-studio"
   | "o11-service-center"
   | "o11-lifetime"
-  | "odc";
+  | "odc"
+  | "odc-mcp";
 
 export interface ConnectionProfile {
   id: string;
@@ -50,6 +51,11 @@ export interface ConnectorContext {
   include?: string[];
   /** Hook for progress, so the CLI and the web route can both report it. */
   onProgress?: (message: string) => void;
+  /**
+   * Overrides the HTTP client. Only a test passes this; it is how a connector
+   * that talks to a tenant can be exercised without a network.
+   */
+  fetchImpl?: typeof fetch;
 }
 
 export interface Connector {
@@ -70,6 +76,16 @@ export interface Connector {
     steps: string[];
     /** Page to open, when the host is known. */
     url?: (profile: Pick<ConnectionProfile, "host">) => string | undefined;
+  };
+  /**
+   * Set instead of `credentialHelp` when the connector signs a person in
+   * through their browser. Such a connector needs no credential at all: the
+   * tenant registers the hub on the spot, and the refresh token it gives back
+   * is what keeps the connection alive.
+   */
+  signIn?: {
+    summary: string;
+    steps: string[];
   };
   fetchPortfolio(profile: ConnectionProfile, ctx: ConnectorContext): Promise<ConnectorResult>;
 }

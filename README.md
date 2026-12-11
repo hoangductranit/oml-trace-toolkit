@@ -80,13 +80,19 @@ python3 tools/trace_cli.py findings --severity Critical
 
 ## Connecting an environment
 
-Add a connection once, from the Sync tab or the CLI, then type its credential once. The connection
-itself stores hosts and ids only.
+Add a connection once, from the Sync tab or the CLI. The connection itself stores hosts and ids only.
 
 ```bash
+# No key, no secret: sign in as yourself in the browser.
+npm run hub -- connect --kind odc-mcp --host mytenant.outsystems.dev --label "ODC"
+npm run hub -- signin odc-mcp           # opens your tenant's login page
+npm run hub -- signin odc-mcp --status  # whether it is still signed in
+
+# Or an API client, when you want the published source package.
 npm run hub -- connect --kind odc --host mytenant.outsystems.dev --label "ODC development"
 npm run hub -- credentials odc          # type the client id and secret, not echoed
 npm run hub -- credentials odc --show   # where each one is coming from
+
 npm run hub -- connect --kind o11-service-studio --label "Service Studio"
 npm run hub -- sync                     # delta: only modules whose revision moved
 npm run hub -- sync --full
@@ -94,20 +100,53 @@ npm run hub -- sync --full
 
 | Connector | What it reads | What it needs |
 | --- | --- | --- |
+| `odc-mcp` | Apps, entities with attributes, screens, actions with signatures, structures, roles and references, from an ODC tenant's own read-only indexes | Nothing. You sign in through your browser |
 | `o11-service-studio` | The deepest read available for O11: the module open in Service Studio, through its in-process MCP server | Service Studio running locally with its MCP server started. No token |
 | `o11-lifetime` | Applications, environments, versions and module source for a whole O11 infrastructure | `LIFETIME_TOKEN` (a LifeTime service account token with Download Source Code) |
 | `o11-service-center` | Module binaries from one O11 environment | `SERVICE_CENTER_USER`, `SERVICE_CENTER_PASSWORD` |
 | `odc` | Deployed assets and their source from an ODC tenant, through the Portfolio and Asset Repository APIs | `ODC_CLIENT_ID`, `ODC_CLIENT_SECRET` (an API client with Asset management permission) |
 
-### Where the credential comes from
+### Signing in with no key and no secret
 
-None of these APIs has an interactive browser sign-in to cache. ODC's source-code APIs authenticate
+An ODC tenant's own MCP endpoint, `https://<tenant>/mcp`, authenticates a **person**, and it hands
+out clients to anyone who asks: it answers an unauthenticated call with its authorization server,
+that server registers the hub on the spot (RFC 7591, no client secret), and the hub sends you to
+your tenant's normal login page with PKCE. You sign in as yourself. Nothing is typed into the hub,
+and there is no key or secret in existence to leak or rotate.
+
+What comes back is an access token and a refresh token. The hub keeps them in `.oml-hub/oauth.json`,
+owner-only and outside the repository, and renews the access token itself before each sync — which
+is what makes "connect once" literal rather than aspirational. **Sign out** deletes both.
+
+One detail worth knowing before you start: that authorization server accepts **only an `http`
+loopback callback** — `http://127.0.0.1:<port>/…`, never an https address. The token is meant for the
+machine that signed in. So:
+
+- **The hub runs on the machine you browse from** (the normal case): the login tab comes back to the
+  hub by itself and the connection turns green. Nothing else to do.
+- **The hub runs somewhere else** (a server, a container, a cloud agent) **and your browser does
+  not**: the login tab cannot reach that loopback port, so it fails to load. That page's address
+  carries the code. Copy the whole address and paste it into **Address you landed on**, or run
+  `hub signin <connection> --paste`. The code is single-use and short-lived; the refresh token that
+  comes out of it is what lasts.
+
+What those indexes do **not** carry is the inside of an action: no flow nodes, no SQL text, no
+JavaScript or CSS. Every module read this way says exactly that as an extraction gap, and no rule
+that needs a flow pretends to have seen one. For that depth, add the `odc` API-client connection,
+which downloads the published source package, or drop the package on the hub. Reading over MCP calls
+only the tenant's typed, read-only lookups — never Mentor, never a model — so a sync still costs zero
+AI tokens.
+
+### Where a credential comes from, for the connectors that need one
+
+The other APIs authenticate as a service, not as a person, so they have no browser sign-in to cache.
+ODC's source-code APIs authenticate
 as an **API client** (Organization settings → API clients, with the Asset management permission),
 LifeTime takes a **service-account token**, and Service Center takes a **user and password**. Service
 Studio needs nothing at all, because it is already signed in to your environment and its MCP server
 runs on your own machine — which is also why it gives the deepest read.
 
-So the hub asks you to paste the value once, and then keeps it:
+For those, the hub asks you to paste the value once, and then keeps it:
 
 1. **Typed into the hub.** The Credentials panel on a connection, or `hub credentials <connection>`.
    Values go to `.oml-hub/credentials.json`, written owner-only (0600) beside the cache and outside
@@ -194,7 +233,7 @@ plane, and costs nothing.
 ```bash
 npm run typecheck
 npm run lint
-npm test          # 74 tests: parsers, cache, graph, audit, investigator, both CLIs
+npm test          # 118 tests: parsers, cache, graph, audit, investigator, sign-in, CLI
 npm run build
 ```
 
