@@ -81,7 +81,7 @@ export const serviceStudioConnector: Connector = {
     steps: [
       "Open the modules you want read in Service Studio 11.",
       "Turn on the MCP server under Tools, then MCP Server, and note the port it reports.",
-      "Add that address here, for example http://127.0.0.1:19000/mcp, and sync.",
+      "Add that address here, for example http://127.0.0.1:41820/mcp, and sync.",
     ],
   },
 
@@ -103,7 +103,7 @@ export const serviceStudioConnector: Connector = {
   async fetchPortfolio(profile: ConnectionProfile, ctx: ConnectorContext): Promise<ConnectorResult> {
     const notes: string[] = [];
     const warnings: string[] = [];
-    const url = profile.mcpUrl ?? "http://127.0.0.1:19000/mcp";
+    const url = profile.mcpUrl ?? "http://127.0.0.1:41820/mcp";
 
     ctx.onProgress?.(`Asking Service Studio at ${url} which modules are open…`);
     const names = await openModuleNames(profile, ctx);
@@ -182,7 +182,7 @@ async function openModuleNames(
   profile: ConnectionProfile,
   ctx: ConnectorContext,
 ): Promise<string[]> {
-  const url = profile.mcpUrl ?? "http://127.0.0.1:19000/mcp";
+  const url = profile.mcpUrl ?? "http://127.0.0.1:41820/mcp";
   let open: unknown;
   try {
     open = await mcpCall(url, "listOpenModules", {});

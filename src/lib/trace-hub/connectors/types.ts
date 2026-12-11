@@ -12,7 +12,8 @@ export type ConnectorKind =
   | "o11-service-center"
   | "o11-lifetime"
   | "odc"
-  | "odc-mcp";
+  | "odc-mcp"
+  | "odc-studio";
 
 /** Exact is a choice from a list; substring is a pattern like `Claims_`. */
 export type IncludeMatch = "exact" | "substring";
@@ -28,6 +29,8 @@ export interface ConnectionProfile {
   host?: string;
   /** Service Studio's local MCP endpoint, for the O11 in-process server. */
   mcpUrl?: string;
+  /** A folder on this machine to read, for the ODC Studio connection. */
+  localPath?: string;
   /** Environment or stage name, where the API needs one. */
   environment?: string;
   /** Variable names (not values) that carry this connection's credentials. */

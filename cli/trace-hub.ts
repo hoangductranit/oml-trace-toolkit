@@ -703,6 +703,7 @@ function cmdConnect(args: Args): void {
     portfolioId: (args.flags.portfolio as string) ?? (kind.startsWith("odc") ? "odc" : "o11"),
     host: normalizeHost(args.flags.host as string | undefined),
     mcpUrl: args.flags["mcp-url"] as string | undefined,
+    localPath: (args.flags.path as string | undefined) ?? undefined,
     environment: args.flags.environment as string | undefined,
     include: typeof args.flags.include === "string" ? args.flags.include.split(",") : undefined,
     createdAt: new Date().toISOString(),
@@ -1117,6 +1118,8 @@ function cmdHelp(): void {
   out("  import <file>... [--platform ODC] [--environment QA]");
   out("                                  .oml, .oap, .osp, .zip, model XML or snapshot JSON");
   out("  connect --kind <connector>      save a connection");
+  out("    --path <folder>               for odc-studio: a folder to read instead of");
+  out("                                  ODC Studio's own");
   out("  signin <connection>             sign in through the browser; no key or secret");
   out("                                  (--paste when the browser is on another machine)");
   out("  credentials <connection>        type its credentials once (--show, --forget)");

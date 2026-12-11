@@ -12,6 +12,7 @@ import type {
 } from "./types";
 import { odcConnector } from "./odc";
 import { odcMcpConnector } from "./odc-mcp";
+import { odcStudioConnector } from "./odc-studio";
 import { lifeTimeConnector, serviceCenterConnector, serviceStudioConnector } from "./o11";
 
 import { normalizeHost } from "./types";
@@ -24,10 +25,12 @@ export * from "./oauth-store";
 export * from "./mcp-client";
 export { odcConnector } from "./odc";
 export { odcMcpConnector, describeCatalog } from "./odc-mcp";
+export { odcStudioConnector, discover as discoverStudioFiles, studioRoots } from "./odc-studio";
 export { lifeTimeConnector, serviceCenterConnector, serviceStudioConnector } from "./o11";
 
 export const CONNECTORS: Connector[] = [
   odcMcpConnector,
+  odcStudioConnector,
   serviceStudioConnector,
   lifeTimeConnector,
   serviceCenterConnector,

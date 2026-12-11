@@ -148,6 +148,35 @@ The picker has the same view behind **What does this tenant offer?**. Libraries 
 followed from what each app reports referencing, so a tenant with no references lookup, or one that
 has not indexed the app yet, says so rather than quietly syncing one app alone.
 
+### Reading the app you have open in ODC Studio
+
+When ODC Studio is open in front of you, the tenant is not the only copy of that app: Studio keeps
+the model it is editing on your own disk. The `odc-studio` connector reads that copy, so the hub sees
+the app as it is now, including edits that were never published, and calls nothing over the network:
+
+```bash
+npm run hub -- connect --kind odc-studio --label "ODC Studio"
+npm run hub -- sync odc-studio --list            # what Studio has open, and what you exported
+npm run hub -- sync odc-studio --only KidStart
+```
+
+This is not an MCP connection. ODC Studio, unlike OutSystems 11's Service Studio, runs no local MCP
+server, so there is nothing to talk to and no port to open — what exists is the file. Studio's
+AutoSave copy of each open app lives under `%LOCALAPPDATA%\OutSystems\ODC Studio\AutoSave` on
+Windows and `~/Library/Application Support/OutSystems/ODC Studio` on macOS, as a `.bak` that is an
+`.oml` in all but name, and the hub also picks up `.oml` files you exported from Studio yourself. Each
+listed app says which it is, when it was last written, and the path it came from.
+
+Two limits are worth knowing before you rely on it. **AutoSave exists only while the app is open** —
+Studio deletes its copy on close, so the listing is empty with nothing open, and the error names
+every folder it looked in rather than leaving you guessing. And the hub reads the machine it runs on:
+on a server or a cloud agent, point **Folder** at a directory you exported into, or pass `--path`,
+since the Studio on your laptop is not visible from there.
+
+What comes out is whatever the file carries. An ODC `.oml` that the hub can decompress reads as a
+normal module — entities, screens, actions and their references. One that is sealed is reported as a
+gap with the container probe's measurement next to it, never as an app with nothing in it.
+
 ### Which environment it reads from
 
 The same app is a different thing in Development and in Production, so the picker asks which
@@ -165,10 +194,10 @@ so the overview says which stage the findings came from rather than leaving you 
 environments in different asset portfolios can share a name, so they are labelled the way the
 platform labels them: `Development (Finance)`.
 
-Two connectors genuinely cannot narrow this way. The ODC MCP connector reads the tenant's own
-indexes, which describe the model rather than a deployment, and Service Studio reads the module open
-in front of you; both still show the environments they can see, with the dropdown disabled and the
-reason given, instead of offering a choice that would quietly change nothing.
+Three connectors genuinely cannot narrow this way. The ODC MCP connector reads the tenant's own
+indexes, which describe the model rather than a deployment, and Service Studio and ODC Studio read
+what is open in front of you; all three still show the environments they can see, with the dropdown
+disabled and the reason given, instead of offering a choice that would quietly change nothing.
 
 A file is the other case. Nothing inside an `.oml` or a package says which environment it was
 exported from, so the import card has an **exported from** box: whatever you type is recorded as
@@ -177,6 +206,7 @@ your word, in those words, and nothing is inferred when you leave it empty.
 | Connector | What it reads | What it needs |
 | --- | --- | --- |
 | `odc-mcp` | Apps, entities with attributes, screens, actions with signatures, structures, roles and references, from an ODC tenant's own read-only indexes | Nothing. You sign in through your browser |
+| `odc-studio` | The app ODC Studio has open on this machine, unpublished edits included, from Studio's own AutoSave copy or an `.oml` you exported | Nothing, and no network. ODC Studio on the machine the hub runs on |
 | `o11-service-studio` | The deepest read available for O11: the module open in Service Studio, through its in-process MCP server | Service Studio running locally with its MCP server started. No token |
 | `o11-lifetime` | Applications, environments, versions and module source for a whole O11 infrastructure | `LIFETIME_TOKEN` (a LifeTime service account token with Download Source Code) |
 | `o11-service-center` | Module binaries from one O11 environment | `SERVICE_CENTER_USER`, `SERVICE_CENTER_PASSWORD` |
@@ -408,7 +438,7 @@ plane, and costs nothing.
 ```bash
 npm run typecheck
 npm run lint
-npm test          # 176 tests: parsers, container probe, tenant lookups, sync scope and environment, cache, graph, audit, investigator, sign-in, CLI
+npm test          # 186 tests: parsers, container probe, tenant lookups, ODC Studio reads, sync scope and environment, cache, graph, audit, investigator, sign-in, CLI
 npm run build
 ```
 

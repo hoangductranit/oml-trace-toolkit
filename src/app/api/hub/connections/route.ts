@@ -89,17 +89,23 @@ export async function POST(request: Request) {
       (body.kind === "o11-service-studio" && body.host
         ? /^https?:\/\//i.test(body.host.trim())
           ? body.host.trim()
-          : `http://${host}${/:\d+/.test(host ?? "") ? "" : ":19000"}/mcp`
+          : `http://${host}${/:\d+/.test(host ?? "") ? "" : ":41820"}/mcp`
         : undefined);
+
+    // ODC Studio is read from this machine, so what is typed into the same box
+    // is a folder, not a host.
+    const localPath =
+      body.localPath ?? (body.kind === "odc-studio" && body.host ? body.host.trim() : undefined);
 
     const profile: ConnectionProfile = {
       id,
       kind: body.kind,
       label: body.label ?? host ?? body.kind,
       platform: body.platform ?? (body.kind.startsWith("odc") ? "ODC" : "O11"),
-      host: body.kind === "o11-service-studio" ? undefined : host,
+      host: body.kind === "o11-service-studio" || body.kind === "odc-studio" ? undefined : host,
       environment: body.environment,
       mcpUrl,
+      localPath,
       secretEnv: body.secretEnv,
       include: body.include,
       portfolioId: body.portfolioId ?? existing?.portfolioId ?? id,

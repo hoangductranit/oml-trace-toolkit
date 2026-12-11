@@ -49,6 +49,8 @@ export type SourceKind =
   | "o11-lifetime-source"
   | "odc-asset-repository"
   | "odc-mcp"
+  | "odc-studio-autosave"
+  | "odc-studio-file"
   | "oml-binary"
   | "package-zip"
   | "outdoc-xml"

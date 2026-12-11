@@ -525,17 +525,25 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
               </select>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="host">{kind === "o11-service-studio" ? "MCP address" : "Host"}</Label>
+              <Label htmlFor="host">
+                {kind === "o11-service-studio"
+                  ? "MCP address"
+                  : kind === "odc-studio"
+                    ? "Folder (optional)"
+                    : "Host"}
+              </Label>
               <Input
                 id="host"
                 value={host}
                 onChange={(event) => setHost(event.target.value)}
                 placeholder={
                   kind === "o11-service-studio"
-                    ? "127.0.0.1:19000"
-                    : kind.startsWith("odc")
-                      ? "mytenant.outsystems.dev"
-                      : "lifetime.mycompany.com"
+                    ? "127.0.0.1:41820"
+                    : kind === "odc-studio"
+                      ? "leave empty for ODC Studio's own folder"
+                      : kind.startsWith("odc")
+                        ? "mytenant.outsystems.dev"
+                        : "lifetime.mycompany.com"
                 }
               />
             </div>

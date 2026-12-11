@@ -23,11 +23,9 @@ export interface XmlParseOptions {
 export function parseOutDocXml(xml: string, opts: XmlParseOptions): OmlModule[] {
   if (!looksLikeXml(xml)) return [];
 
-  const containers = [
-    ...findElements(xml, "Module"),
-    ...findElements(xml, "eSpace"),
-    ...findElements(xml, "Espace"),
-  ];
+  // Element search is case-insensitive, so `eSpace` and `Espace` are the same
+  // search: running both found every module twice.
+  const containers = [...findElements(xml, "Module"), ...findElements(xml, "eSpace")];
 
   const digest = (value: string) =>
     crypto.createHash("sha256").update(value).digest("hex").slice(0, 16);
