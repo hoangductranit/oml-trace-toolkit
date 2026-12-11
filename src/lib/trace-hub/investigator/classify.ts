@@ -26,6 +26,7 @@ export const SYMPTOM_VOCABULARY: SymptomVocabulary[] = [
       "hanging", "freeze", "frozen", "timeout", "timed out", "times out", "spinner",
       "loading forever", "never loads", "takes ages", "takes minutes", "cpu", "memory",
       "degrade", "degraded", "unresponsive", "stuck loading", "slow query", "long time",
+      "seconds", "minutes", "waiting", "forever", "load time", "takes too long",
     ],
   },
   {

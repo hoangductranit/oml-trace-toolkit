@@ -1,0 +1,130 @@
+import { describe, expect, it } from "vitest";
+import { openMemoryDb, setMeta } from "@/lib/trace-hub/db/connection";
+import { indexPortfolio, writeFindings } from "@/lib/trace-hub/db/indexer";
+import {
+  entityTouch,
+  findReferences,
+  hubOverview,
+  listExtractionGaps,
+  listFindings,
+  loadPortfolio,
+  search,
+} from "@/lib/trace-hub/db/queries";
+import { analyzePortfolio } from "@/lib/trace-hub/analyzer";
+import { demoPortfolio } from "@/lib/trace-hub/demo/portfolio";
+import { tokenSavings } from "@/lib/trace-hub/tokens";
+
+function seeded() {
+  const db = openMemoryDb();
+  const portfolio = demoPortfolio();
+  const indexed = indexPortfolio(db, portfolio, "replace");
+  setMeta(db, "active_portfolio", portfolio.id);
+  writeFindings(db, portfolio.id, analyzePortfolio(portfolio).findings);
+  return { db, portfolio, indexed };
+}
+
+describe("indexing a portfolio", () => {
+  it("costs no tokens and says what a prompt would have cost", () => {
+    const { indexed } = seeded();
+    expect(indexed.aiTokensUsed).toBe(0);
+    expect(indexed.rawMcpEstimate).toBeGreaterThan(1000);
+  });
+
+  it("writes every module and element", () => {
+    const { db, portfolio } = seeded();
+    const overview = hubOverview(db)!;
+    expect(overview.counts.modules).toBe(portfolio.modules.length);
+    expect(overview.counts.entities).toBeGreaterThan(0);
+    expect(overview.counts.nodes).toBeGreaterThan(20);
+  });
+
+  it("re-indexing changes nothing, so a daily refresh cannot duplicate rows", () => {
+    const { db, portfolio } = seeded();
+    const before = hubOverview(db)!;
+    indexPortfolio(db, portfolio, "delta");
+    const after = hubOverview(db)!;
+    expect(after.counts).toEqual(before.counts);
+  });
+
+  it("a delta refresh leaves a module that did not change alone", () => {
+    const { db, portfolio } = seeded();
+    const second = indexPortfolio(db, portfolio, "delta");
+    expect(second.unchanged).toBe(portfolio.modules.length);
+    expect(second.inserted).toBe(0);
+  });
+
+  it("a delta refresh replaces only the module whose revision moved", () => {
+    const { db, portfolio } = seeded();
+    const bumped = {
+      ...portfolio,
+      modules: portfolio.modules.map((module) =>
+        module.name === "Claims_CS"
+          ? { ...module, revision: (module.revision ?? 0) + 1, digest: "changed" }
+          : module,
+      ),
+    };
+    const result = indexPortfolio(db, bumped, "delta");
+    expect(result.updated).toBe(1);
+    expect(result.modules.find((m) => m.module === "Claims_CS")?.action).toBe("updated");
+  });
+
+  it("rehydrates the model it stored", () => {
+    const { db, portfolio } = seeded();
+    const loaded = loadPortfolio(db, portfolio.id)!;
+    expect(loaded.modules).toHaveLength(portfolio.modules.length);
+    const cs = loaded.modules.find((module) => module.name === "Claims_CS")!;
+    expect(cs.entities.map((entity) => entity.name)).toContain("Claim");
+    expect(cs.actions.flatMap((action) => action.nodes).length).toBeGreaterThan(0);
+  });
+});
+
+describe("querying the cache", () => {
+  it("finds code by its words, across languages", () => {
+    const { db } = seeded();
+    expect(search(db, "innerHTML").length).toBeGreaterThan(0);
+    expect(search(db, "important").length).toBeGreaterThan(0);
+    expect(search(db, "SELECT").length).toBeGreaterThan(0);
+  });
+
+  it("returns nothing for a term that is not in the model", () => {
+    const { db } = seeded();
+    expect(search(db, "zzzznotaterm")).toEqual([]);
+  });
+
+  it("lists every read and write of an entity, in every module", () => {
+    const { db } = seeded();
+    const touches = entityTouch(db, "Claimant");
+    expect(touches.length).toBeGreaterThan(0);
+    expect(new Set(touches.map((touch) => touch.module)).size).toBeGreaterThan(1);
+  });
+
+  it("finds the callers of an action across modules", () => {
+    const { db } = seeded();
+    const refs = findReferences(db, "DeleteClaim");
+    expect(refs.some((ref) => ref.module === "Claims_UI")).toBe(true);
+    expect(refs.some((ref) => ref.module === "Claims_CS")).toBe(true);
+  });
+
+  it("keeps the findings and can filter them", () => {
+    const { db } = seeded();
+    const critical = listFindings(db, { severities: ["Critical"] });
+    expect(critical.length).toBeGreaterThan(0);
+    expect(critical.every((finding) => finding.severity === "Critical")).toBe(true);
+    const security = listFindings(db, { categories: ["Security"] });
+    expect(security.every((finding) => finding.category === "Security")).toBe(true);
+  });
+
+  it("keeps the gaps, so a partial read stays visible", () => {
+    const { db } = seeded();
+    expect(listExtractionGaps(db).length).toBeGreaterThan(0);
+  });
+});
+
+describe("the token ledger", () => {
+  it("reports what the same model would have cost in a prompt", () => {
+    const savings = tokenSavings(57_000);
+    expect(savings.aiTokensUsed).toBe(0);
+    expect(savings.savedTokens).toBe(57_000);
+    expect(savings.contextWindowShare).toBeCloseTo(0.285, 2);
+  });
+});

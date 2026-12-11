@@ -88,16 +88,17 @@ export function investigateGraph(graph: TraceGraph, opts: InvestigateOptions): I
 
   /* 1. which modules are in play */
   const named = namedModules(graph, keywords);
+  const namedAny = [...named.exact, ...named.partial];
   const scopeModules =
     opts.scopeModules && opts.scopeModules.length > 0
       ? graph.modules.filter((m) =>
           opts.scopeModules?.some((s) => s.toLowerCase() === m.name.toLowerCase()),
         ).map((m) => m.name)
-      : named.length > 0
-        ? named
+      : namedAny.length > 0
+        ? namedAny
         : graph.modules.map((m) => m.name);
 
-  if (named.length === 0 && !opts.scopeModules?.length) {
+  if (namedAny.length === 0 && !opts.scopeModules?.length) {
     notes.push(
       `The report does not name a module, so all ${graph.modules.length} modules in the cache were searched.`,
     );
@@ -131,7 +132,17 @@ export function investigateGraph(graph: TraceGraph, opts: InvestigateOptions): I
 
   /* 4. score every finding against the symptom, the keywords and the path */
   const scored = findings
-    .map((finding) => scoreFinding(finding, { classification, keywords, mentions, reachable, scopeModules, searchHits: opts.searchHits }))
+    .map((finding) =>
+      scoreFinding(finding, {
+        classification,
+        keywords,
+        mentions,
+        reachable,
+        scopeModules,
+        namedModules: named.exact,
+        searchHits: opts.searchHits,
+      }),
+    )
     .filter((s) => s.confidence > 0)
     .sort(
       (a, b) =>
@@ -240,6 +251,8 @@ interface ScoreContext {
   mentions: Mention[];
   reachable: Set<string>;
   scopeModules: string[];
+  /** Modules the report names outright, which outrank the rest of the scope. */
+  namedModules: string[];
   searchHits?: SearchHit[];
 }
 
@@ -273,6 +286,11 @@ function scoreFinding(finding: Finding, ctx: ScoreContext): ScoredFinding {
   }
 
   score += SEVERITY_SCORE[finding.severity];
+
+  if (ctx.namedModules.includes(finding.module)) {
+    score += 20;
+    reasons.push(`the report names ${finding.module}`);
+  }
 
   /* is it where the report points? */
   const elementKey = `${finding.module}.${finding.element ?? ""}`.toLowerCase();
@@ -341,22 +359,30 @@ function scoreFinding(finding: Finding, ctx: ScoreContext): ScoredFinding {
 
 /* ------------------------------------------------------------- model lookup */
 
-function namedModules(graph: TraceGraph, keywords: Keyword[]): string[] {
-  const named = new Set<string>();
+/**
+ * Modules the report names. An exact name beats a partial one: "Claims_IS"
+ * names one module, while "claims" names every module in a Claims portfolio and
+ * so says nothing about where to look.
+ */
+function namedModules(graph: TraceGraph, keywords: Keyword[]): { exact: string[]; partial: string[] } {
+  const exact = new Set<string>();
+  const partial = new Set<string>();
+
   for (const mod of graph.modules) {
     const name = mod.name.toLowerCase();
     const stripped = name.replace(/[^a-z0-9]/g, "");
     for (const keyword of keywords) {
       const term = keyword.term.toLowerCase();
       if (term.length < 4) continue;
-      if (name === term || stripped === term.replace(/[^a-z0-9]/g, "")) named.add(mod.name);
-      else if (term.includes(name) || name.includes(term)) named.add(mod.name);
+      if (name === term || stripped === term.replace(/[^a-z0-9]/g, "")) exact.add(mod.name);
+      else if (term.includes(name) || name.includes(term)) partial.add(mod.name);
     }
     if (mod.app && keywords.some((k) => k.term.toLowerCase() === mod.app?.toLowerCase())) {
-      named.add(mod.name);
+      partial.add(mod.name);
     }
   }
-  return [...named];
+  for (const name of exact) partial.delete(name);
+  return { exact: [...exact], partial: [...partial] };
 }
 
 /** Elements whose name the report mentions, or which the text index surfaced. */
