@@ -35,30 +35,48 @@ function moduleFor(name: string): OmlModule {
 /** Every fetch this connector served, so a test can see the rounds. */
 const calls: (string[] | undefined)[] = [];
 
+/** Which environment each fetch was pointed at. */
+const readFrom: (string | undefined)[] = [];
+
+/** Only Production holds Payroll, so an environment choice is observable. */
+const PER_ENVIRONMENT: Record<string, string[]> = {
+  Development: ["Enrolment", "Billing", "Shared"],
+  Production: ["Enrolment", "Billing", "Shared", "Payroll"],
+};
+
 const fake: Connector = {
   kind: "odc-mcp",
   label: "fake tenant",
   depth: "names only",
   requiredSecrets: [],
-  async listAssets() {
+  environmentScoped: true,
+  async listEnvironments() {
+    return [
+      { key: "env-dev", name: "Development", portfolio: "Main", isDefault: true },
+      { key: "env-prod", name: "Production", portfolio: "Main" },
+    ];
+  },
+  async listAssets(_profile: ConnectionProfile, ctx: ConnectorContext) {
+    const held = PER_ENVIRONMENT[ctx.environment ?? "Development"] ?? Object.keys(TENANT);
     return {
-      assets: Object.keys(TENANT).map((name) => ({
+      assets: held.map((name) => ({
         key: name,
         name,
         platform: "ODC" as const,
         kind: "App (web)",
       })),
-      notes: ["4 app(s)."],
+      notes: [`${held.length} app(s).`],
       warnings: [],
     };
   },
   async fetchPortfolio(profile: ConnectionProfile, ctx: ConnectorContext) {
     calls.push(ctx.include);
+    readFrom.push(ctx.environment);
     const names = Object.keys(TENANT).filter((name) =>
       matchesInclude(name, ctx.include, ctx.includeMatch),
     );
     return {
-      portfolio: emptyPortfolio(profile, names.map(moduleFor)),
+      portfolio: emptyPortfolio(profile, names.map(moduleFor), ctx.environment),
       notes: [`read ${names.join(", ") || "nothing"}`],
       warnings: [],
     };
@@ -83,6 +101,7 @@ beforeEach(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "hub-scope-"));
   process.env.TRACE_HUB_DIR = dir;
   calls.length = 0;
+  readFrom.length = 0;
   const { CONNECTORS } = await connectors();
   const index = CONNECTORS.findIndex((c) => c.kind === "odc-mcp");
   CONNECTORS[index] = fake;
@@ -97,7 +116,8 @@ describe("choosing what a sync reads", () => {
   it("lists what is there without reading any of it", async () => {
     const { listAssets } = await connectors();
     const catalog = await listAssets(profile);
-    expect(catalog?.assets.map((a) => a.name)).toEqual(["Enrolment", "Billing", "Shared", "Payroll"]);
+    // No environment named, so the connection's default one is listed.
+    expect(catalog?.assets.map((a) => a.name)).toEqual(["Enrolment", "Billing", "Shared"]);
     expect(calls).toEqual([]);
   });
 
@@ -178,6 +198,55 @@ describe("choosing what a sync reads", () => {
     } finally {
       delete TENANT.EnrolmentBilling;
     }
+  });
+
+  it("lists only what the chosen environment holds", async () => {
+    const { listAssets } = await connectors();
+    const dev = await listAssets(profile, "Development");
+    const prod = await listAssets(profile, "Production");
+    expect(dev?.assets.map((a) => a.name)).not.toContain("Payroll");
+    expect(prod?.assets.map((a) => a.name)).toContain("Payroll");
+  });
+
+  it("offers the environments with their portfolio, since names repeat", async () => {
+    const { listEnvironments } = await connectors();
+    const answer = await listEnvironments(profile);
+    expect(answer.scoped).toBe(true);
+    expect(answer.environments.map((e) => `${e.name} (${e.portfolio})`)).toEqual([
+      "Development (Main)",
+      "Production (Main)",
+    ]);
+  });
+
+  it("reads the environment it was given and records it on the portfolio", async () => {
+    const { syncProfile } = await connectors();
+    const result = await syncProfile(profile, {
+      include: ["Enrolment"],
+      environment: "Production",
+    });
+    expect(readFrom).toEqual(["Production"]);
+    expect(result.portfolio.environment?.stage).toBe("Production");
+  });
+
+  it("keeps that environment for later syncs when asked", async () => {
+    const { syncProfile, loadProfiles } = await connectors();
+    await syncProfile(profile, {
+      include: ["Enrolment"],
+      environment: "Production",
+      rememberEnvironment: true,
+    });
+    expect(loadProfiles().find((p) => p.id === profile.id)?.environment).toBe("Production");
+  });
+
+  it("follows references in the same environment, not another one", async () => {
+    const { syncProfile } = await connectors();
+    await syncProfile(profile, {
+      include: ["Enrolment"],
+      environment: "Production",
+      withDependencies: true,
+    });
+    expect(new Set(readFrom)).toEqual(new Set(["Production"]));
+    expect(readFrom.length).toBeGreaterThan(1);
   });
 
   it("records the narrowed sync on the connection", async () => {

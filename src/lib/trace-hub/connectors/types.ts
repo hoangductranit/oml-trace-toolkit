@@ -66,6 +66,21 @@ export interface AssetCatalog {
   warnings: string[];
 }
 
+/**
+ * One environment a connection could read from.
+ *
+ * Two environments can share a name in different asset portfolios, which is why
+ * the portfolio travels with it: "Development" alone does not identify one.
+ */
+export interface EnvironmentOption {
+  key: string;
+  name: string;
+  /** Asset portfolio this environment belongs to, where the platform has them. */
+  portfolio?: string;
+  /** True for the one a sync would use when nothing is chosen. */
+  isDefault?: boolean;
+}
+
 export interface ConnectorResult {
   portfolio: Portfolio;
   /** What the connector did, in the order it did it. */
@@ -81,6 +96,8 @@ export interface ConnectorContext {
   include?: string[];
   /** How to compare `include` against an asset name. */
   includeMatch?: IncludeMatch;
+  /** Environment to read, by name or key, overriding the connection's own. */
+  environment?: string;
   /** Hook for progress, so the CLI and the web route can both report it. */
   onProgress?: (message: string) => void;
   /**
@@ -128,6 +145,19 @@ export interface Connector {
    * the UI then asks for names instead of showing a list.
    */
   listAssets?(profile: ConnectionProfile, ctx: ConnectorContext): Promise<AssetCatalog>;
+  /**
+   * Whether choosing an environment changes what this connector reads.
+   *
+   * It does for the ones that read a deployment: a different environment holds
+   * different revisions. It does not for the ODC tenant's own indexes, which are
+   * tenant-wide, and saying otherwise would be a claim the data cannot support.
+   */
+  environmentScoped?: boolean;
+  /** The environments this connection could read, for the picker. */
+  listEnvironments?(
+    profile: ConnectionProfile,
+    ctx: ConnectorContext,
+  ): Promise<EnvironmentOption[]>;
 }
 
 /**
@@ -169,7 +199,16 @@ export function matchesInclude(
   });
 }
 
-export function emptyPortfolio(profile: ConnectionProfile, modules: OmlModule[]): Portfolio {
+/**
+ * The portfolio a sync writes into. `stage` is the environment it was actually
+ * read from, which is not always the connection's saved one: a sync can be
+ * pointed at another environment for that run.
+ */
+export function emptyPortfolio(
+  profile: ConnectionProfile,
+  modules: OmlModule[],
+  stage?: string,
+): Portfolio {
   return {
     id: profile.portfolioId,
     name: profile.label,
@@ -177,7 +216,7 @@ export function emptyPortfolio(profile: ConnectionProfile, modules: OmlModule[])
     environment: {
       platform: profile.platform,
       host: profile.host,
-      stage: profile.environment,
+      stage: stage ?? profile.environment,
     },
     modules,
   };

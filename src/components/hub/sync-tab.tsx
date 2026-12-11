@@ -90,18 +90,35 @@ interface AssetRow {
   description?: string;
 }
 
+interface EnvironmentOption {
+  key: string;
+  name: string;
+  portfolio?: string;
+  isDefault?: boolean;
+}
+
 interface AssetCatalog {
   listable: boolean;
   assets: AssetRow[];
   notes?: string[];
   warnings?: string[];
   hint?: string;
+  /** Whether choosing an environment changes what this connector reads. */
+  scoped?: boolean;
+  environments?: EnvironmentOption[];
+  current?: string;
 }
 
-/** What a person chose to read, and whether to follow its references. */
+/** What a person chose to read, from where, and whether to follow references. */
 interface SyncScope {
   include: string[];
   withDependencies: boolean;
+  environment?: string;
+}
+
+/** How an environment reads in a list: "Development (Finance)". */
+function environmentLabel(option: EnvironmentOption): string {
+  return option.portfolio ? `${option.name} (${option.portfolio})` : option.name;
 }
 
 const SOURCE_LABEL: Record<SecretStatus["source"], string> = {
@@ -124,6 +141,7 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
   const [label, setLabel] = useState("");
   const [newSecrets, setNewSecrets] = useState<Record<string, string>>({});
   const [declared, setDeclared] = useState<DeclaredPlatform>("auto");
+  const [declaredEnv, setDeclaredEnv] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
@@ -141,13 +159,14 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
       counts: { gaps: number; screens: number; actions: number; entities: number };
     }[];
     importedSources: string[];
-    portfolio?: { id: string; name: string };
+    portfolio?: { id: string; name: string; stage?: string };
   }>(`/api/hub/modules?v=${version}`);
   const imported = (modules.data?.modules ?? []).filter((mod) =>
     (modules.data?.importedSources ?? []).includes(mod.sourceKind),
   );
   const cached = modules.data?.modules.length ?? 0;
   const portfolioName = modules.data?.portfolio?.name;
+  const portfolioStage = modules.data?.portfolio?.stage;
 
   const selected = connectors.find((connector) => connector.kind === kind);
 
@@ -190,17 +209,24 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
         warnings?: string[];
         modules?: unknown[];
         findings?: number;
+        portfolio?: { stage?: string };
       }>("/api/hub/sync", {
         id: profile.id,
         include: scope.include.length > 0 ? scope.include : undefined,
         withDependencies: scope.withDependencies,
+        environment: scope.environment,
       }),
     );
     if (result) {
+      const from = result.portfolio?.stage ? ` from ${result.portfolio.stage}` : "";
       setLog([
         scope.include.length > 0
-          ? `Synced ${scope.include.join(", ")}${scope.withDependencies ? " and what they reference" : " only"}.`
-          : "Synced everything this connection lists.",
+          ? `Synced ${scope.include.join(", ")}${
+              scope.withDependencies
+                ? ` and what ${scope.include.length === 1 ? "it references" : "they reference"}`
+                : " only"
+            }${from}.`
+          : `Synced everything this connection lists${from}.`,
         ...(result.progress ?? []),
         ...(result.warnings ?? []),
         `${result.findings ?? 0} findings after sync.`,
@@ -277,6 +303,7 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
     const form = new FormData();
     for (const file of files) form.append("files", file);
     if (declared !== "auto") form.append("platform", declared);
+    if (declaredEnv.trim().length > 0) form.append("environment", declaredEnv.trim());
     const result = await act("upload", () =>
       postForm<{
         notes: string[];
@@ -367,6 +394,24 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
               <option value="ODC">ODC assets — take my word for it</option>
               <option value="O11">OutSystems 11 modules — import as shells</option>
             </select>
+            <Label htmlFor="declared-environment" className="shrink-0">
+              exported from
+            </Label>
+            <Input
+              id="declared-environment"
+              value={declaredEnv}
+              onChange={(event) => setDeclaredEnv(event.target.value)}
+              placeholder="Development, QA, Production…"
+              className="h-9 max-w-[16rem] text-sm"
+              list="common-environments"
+            />
+            <datalist id="common-environments">
+              <option value="Development" />
+              <option value="Test" />
+              <option value="QA" />
+              <option value="Acceptance" />
+              <option value="Production" />
+            </datalist>
           </div>
           <p className="text-muted-foreground text-sm">
             {declared === "auto"
@@ -374,6 +419,9 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
               : declared === "ODC"
                 ? "Your word settles it: the file is imported as an ODC asset, and its kind is read from its markers and name. An encrypted .oml still lands as a shell, so sync the tenant for a real inventory."
                 : "Imported as OutSystems 11 shells with their gaps recorded, so the audit never claims to have read logic it could not see."}
+            {declaredEnv.trim().length > 0
+              ? ` These modules will be recorded as coming from ${declaredEnv.trim()}, on your word: an .oml does not name the environment it was exported from.`
+              : " Naming the environment is optional, and nothing in the file can supply it."}
           </p>
         </CardContent>
       </Card>
@@ -609,7 +657,7 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
             {cached > 0
               ? `The cache holds ${cached} module${cached === 1 ? "" : "s"} right now${
                   portfolioName ? ` in ${portfolioName}` : ""
-                }.`
+                }${portfolioStage ? `, from ${portfolioStage}` : ""}.`
               : "The cache is empty. Import a file, sync a connection, or load the demo portfolio for a look around."}
           </p>
           <div className="flex flex-wrap items-center gap-2">
@@ -702,14 +750,25 @@ function ScopePicker({
   const [typed, setTyped] = useState("");
   const [withDependencies, setWithDependencies] = useState(true);
   const [listed, setListed] = useState(false);
+  const [environment, setEnvironment] = useState(profile.environment ?? "");
 
   useEffect(() => {
     let live = true;
     void act(`${profile.id}-assets`, async () => {
-      const answer = await postJson<AssetCatalog>("/api/hub/sync/assets", { id: profile.id });
+      const answer = await postJson<AssetCatalog>("/api/hub/sync/assets", {
+        id: profile.id,
+        environment: environment || undefined,
+      });
       if (live) {
         setCatalog(answer);
         setListed(true);
+        // Nothing chosen yet, so the environment the connection would have used
+        // is the one to show rather than an empty box.
+        if (!environment) {
+          const fallback =
+            answer.environments?.find((option) => option.isDefault) ?? answer.environments?.[0];
+          if (fallback) setEnvironment(fallback.name);
+        }
       }
       return answer;
     }).then(() => {
@@ -718,8 +777,9 @@ function ScopePicker({
     return () => {
       live = false;
     };
-    // The listing is per connection and is re-read when the panel is reopened.
-  }, [profile.id, act]);
+    // Re-lists when the environment changes, because a different environment
+    // holds different assets wherever that choice means anything.
+  }, [profile.id, act, environment]);
 
   const assets = catalog?.assets ?? [];
   const visible = assets.filter((asset) =>
@@ -760,6 +820,35 @@ function ScopePicker({
           Cancel
         </Button>
       </div>
+
+      {(catalog?.environments?.length ?? 0) > 0 ? (
+        <div className="space-y-1.5">
+          <Label htmlFor={`env-${profile.id}`} className="text-xs">
+            {catalog?.scoped ? "Read from" : "Environments on this connection"}
+          </Label>
+          <select
+            id={`env-${profile.id}`}
+            value={environment}
+            disabled={!catalog?.scoped}
+            onChange={(event) => {
+              setEnvironment(event.target.value);
+              setChosen([]);
+            }}
+            className="border-input bg-background h-8 w-full max-w-sm rounded-md border px-2 text-xs disabled:opacity-70"
+          >
+            {catalog?.environments?.map((option) => (
+              <option key={option.key} value={option.name}>
+                {environmentLabel(option)}
+              </option>
+            ))}
+          </select>
+          <p className="text-muted-foreground text-xs">
+            {catalog?.scoped
+              ? "Each environment holds its own revisions, so this is what the sync reads and what the cache records."
+              : "This tenant's indexes describe the model, not one deployment, so the same elements come back whichever environment you have in mind. Choosing here would narrow nothing, so the hub does not pretend it does."}
+          </p>
+        </div>
+      ) : null}
 
       {loading ? (
         <p className="text-muted-foreground flex items-center gap-2 text-xs">
@@ -866,7 +955,13 @@ function ScopePicker({
         <Button
           size="sm"
           disabled={include.length === 0 || busy === profile.id}
-          onClick={() => onSync({ include, withDependencies })}
+          onClick={() =>
+            onSync({
+              include,
+              withDependencies,
+              environment: catalog?.scoped ? environment || undefined : undefined,
+            })
+          }
         >
           {busy === profile.id ? <Loader2 className="animate-spin" /> : <RefreshCw />}
           Sync {include.length > 0 ? `${include.length} selected` : "selection"}
@@ -875,7 +970,13 @@ function ScopePicker({
           size="sm"
           variant="outline"
           disabled={busy === profile.id}
-          onClick={() => onSync({ include: [], withDependencies: false })}
+          onClick={() =>
+            onSync({
+              include: [],
+              withDependencies: false,
+              environment: catalog?.scoped ? environment || undefined : undefined,
+            })
+          }
           title="Read every asset this connection lists"
         >
           Sync everything

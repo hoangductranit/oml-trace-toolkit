@@ -1,5 +1,10 @@
 import { assertSameOrigin, jsonError } from "@/lib/trace-hub/server";
-import { listAssets, loadProfiles, missingSecrets } from "@/lib/trace-hub/connectors";
+import {
+  listAssets,
+  listEnvironments,
+  loadProfiles,
+  missingSecrets,
+} from "@/lib/trace-hub/connectors";
 
 /**
  * What a connection could read, so the person can choose before anything is
@@ -9,7 +14,7 @@ import { listAssets, loadProfiles, missingSecrets } from "@/lib/trace-hub/connec
 export async function POST(request: Request) {
   try {
     assertSameOrigin(request);
-    const body = (await request.json()) as { id?: string };
+    const body = (await request.json()) as { id?: string; environment?: string };
     if (!body.id) throw new Error("Name the connection to list.");
 
     const profile = loadProfiles().find((p) => p.id === body.id);
@@ -26,17 +31,24 @@ export async function POST(request: Request) {
       );
     }
 
-    const catalog = await listAssets(profile);
+    // Both halves of the picker, in one round trip: which environments this
+    // connection could read, and what is in the chosen one.
+    const [environments, catalog] = await Promise.all([
+      listEnvironments(profile),
+      listAssets(profile, body.environment),
+    ]);
+
     if (!catalog) {
       return Response.json({
         listable: false,
         assets: [],
         notes: [],
         warnings: [],
+        ...environments,
         hint: "This connection has no listing to offer, so name the modules you want read.",
       });
     }
-    return Response.json({ listable: true, ...catalog });
+    return Response.json({ listable: true, ...catalog, ...environments });
   } catch (error) {
     return jsonError(error, 502);
   }

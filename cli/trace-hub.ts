@@ -45,6 +45,7 @@ import {
   forgetSecrets,
   loadProfiles,
   listAssets,
+  listEnvironments,
   missingSecrets,
   normalizeHost,
   saveSecrets,
@@ -289,13 +290,24 @@ function cmdImport(args: Args): void {
     }
   }
 
+  // A file cannot say which environment it came out of, so --environment is the
+  // person's word and is recorded as such.
+  const fromEnv =
+    typeof args.flags.environment === "string" ? args.flags.environment.trim() : undefined;
   const portfolio: Portfolio = {
     id: portfolioId,
     name: existing?.name ?? "Imported modules",
     syncedAt: new Date().toISOString(),
-    environment: existing?.environment,
+    environment: fromEnv
+      ? {
+          platform: existing?.environment?.platform ?? declared ?? "ODC",
+          host: existing?.environment?.host,
+          stage: fromEnv,
+        }
+      : existing?.environment,
     modules,
   };
+  if (fromEnv) notes.push(`Recorded as exported from ${fromEnv}, on your word: the file does not say.`);
   const result = indexPortfolio(db, portfolio, "replace");
   setActivePortfolio(db, portfolioId);
   const analysis = analyzePortfolio(portfolio);
@@ -358,17 +370,34 @@ async function cmdSync(args: Args): Promise<void> {
     );
   }
 
+  const env = typeof args.flags.env === "string" ? args.flags.env : undefined;
+
   // --list answers "what could I read" without reading anything, which is the
   // same listing the web picker shows.
   if (args.flags.list === true) {
-    const catalog = await listAssets(profile);
+    const [environments, catalog] = await Promise.all([
+      listEnvironments(profile),
+      listAssets(profile, env),
+    ]);
+    if (environments.environments.length > 0 && !asJson(args.flags)) {
+      out(
+        environments.scoped
+          ? "Environments (pass --env to choose one):"
+          : "Environments on this connection (the tenant's indexes are tenant-wide, so --env narrows nothing):",
+      );
+      for (const option of environments.environments) {
+        const label = option.portfolio ? `${option.name} (${option.portfolio})` : option.name;
+        out(`  ${label}${option.isDefault ? "  ← used when none is named" : ""}`);
+      }
+      out();
+    }
     if (!catalog) {
       return out(
         `${profile.label} has no listing to offer. Name the modules instead: ` +
           `--only Claims_CS,Claims_BL`,
       );
     }
-    if (asJson(args.flags)) return out(JSON.stringify(catalog, null, 2));
+    if (asJson(args.flags)) return out(JSON.stringify({ ...catalog, ...environments }, null, 2));
     for (const note of catalog.notes) out(note);
     for (const asset of catalog.assets) {
       out(`  ${asset.name.padEnd(32)} ${asset.kind ?? ""}${asset.description ? ` · ${asset.description}` : ""}`);
@@ -386,6 +415,8 @@ async function cmdSync(args: Args): Promise<void> {
   const result = await syncProfile(profile, {
     include,
     includeMatch: args.flags.match === "substring" ? "substring" : "exact",
+    environment: env,
+    rememberEnvironment: Boolean(env),
     // Picking an app and getting it without its libraries is rarely what anyone
     // means, so references come along unless they are declined.
     withDependencies: (include?.length ?? 0) > 0 && args.flags["no-deps"] !== true,
@@ -1041,7 +1072,8 @@ function cmdHelp(): void {
   out("  seed                            load the demo portfolio");
   out("  inspect <file>                  what a file is and why, without importing it");
   out("  probe <file> [--carve dir]      pull an unreadable container apart (Python)");
-  out("  import <file>... [--platform ODC]  .oml, .oap, .osp, .zip, model XML or snapshot JSON");
+  out("  import <file>... [--platform ODC] [--environment QA]");
+  out("                                  .oml, .oap, .osp, .zip, model XML or snapshot JSON");
   out("  connect --kind <connector>      save a connection");
   out("  signin <connection>             sign in through the browser; no key or secret");
   out("                                  (--paste when the browser is on another machine)");
@@ -1050,6 +1082,7 @@ function cmdHelp(): void {
   out("    --list                        list what it holds without reading any of it");
   out("    --only A,B [--no-deps]        read only these, plus what they reference");
   out("    --match substring             treat --only as prefixes, not exact names");
+  out("    --env <name>                  which environment to read (see --list)");
   out("  remove <module>... | --imported  take modules and their findings back out");
   out("  clear --yes                     empty the whole cache, every portfolio of it");
   out("  export [--out file.json]        write the whole model out as a snapshot");

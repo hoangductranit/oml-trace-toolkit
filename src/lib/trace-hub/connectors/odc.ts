@@ -1,6 +1,7 @@
 import {
   ConnectorError,
   type AssetCatalog,
+  type EnvironmentOption,
   emptyPortfolio,
   httpBinary,
   httpJson,
@@ -104,11 +105,14 @@ async function deployedAssets(
     { headers: auth },
   );
   const envRows = Array.isArray(environments) ? environments : (environments.items ?? []);
+  // A sync's own choice wins over the connection's saved one, by key or name,
+  // and a tenant with no match falls back to the first rather than guessing.
+  const chosen = (ctx.environment ?? profile.environment ?? "development").toLowerCase();
   const target =
     envRows.find(
       (e) =>
-        (pick(e.name, e.Name) ?? "").toLowerCase() ===
-        (profile.environment ?? "development").toLowerCase(),
+        (pick(e.key, e.Key) ?? "").toLowerCase() === chosen ||
+        (pick(e.name, e.Name) ?? "").toLowerCase() === chosen,
     ) ?? envRows[0];
   const envKey = pick(target?.key, target?.Key);
   if (!envKey) {
@@ -175,6 +179,37 @@ export const odcConnector: Connector = {
     url: ({ host }) => (host ? `https://${host}/organization-settings/api-clients` : undefined),
   },
 
+  environmentScoped: true,
+
+  async listEnvironments(
+    profile: ConnectionProfile,
+    ctx: ConnectorContext,
+  ): Promise<EnvironmentOption[]> {
+    const host = profile.host;
+    if (!host) throw new ConnectorError("This ODC connection has no tenant host.");
+    const clientId = ctx.secret(profile.secretEnv?.clientId ?? "ODC_CLIENT_ID");
+    const clientSecret = ctx.secret(profile.secretEnv?.clientSecret ?? "ODC_CLIENT_SECRET");
+    if (!clientId || !clientSecret) {
+      throw new ConnectorError("The ODC API Client credentials are not in the environment.");
+    }
+    const token = await authenticate(host, clientId, clientSecret);
+    const rows = await httpJson<EnvironmentRow[] | { items?: EnvironmentRow[] }>(
+      `https://${host}/api/portfolio/v2/environments`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    const envRows = Array.isArray(rows) ? rows : (rows.items ?? []);
+    const saved = (profile.environment ?? "development").toLowerCase();
+    return envRows.map((row, index) => {
+      const name = pick(row.name, row.Name) ?? "Unnamed";
+      const key = pick(row.key, row.Key) ?? name;
+      return {
+        key,
+        name,
+        isDefault: name.toLowerCase() === saved || key.toLowerCase() === saved || index === 0,
+      };
+    });
+  },
+
   async listAssets(profile: ConnectionProfile, ctx: ConnectorContext): Promise<AssetCatalog> {
     const { assets, notes, envName } = await deployedAssets(profile, ctx);
     return {
@@ -199,7 +234,7 @@ export const odcConnector: Connector = {
   ): Promise<ConnectorResult> {
     const warnings: string[] = [];
     const host = profile.host!;
-    const { assets, notes, auth } = await deployedAssets(profile, ctx);
+    const { assets, notes, auth, envName } = await deployedAssets(profile, ctx);
 
     const wanted = ctx.include ?? profile.include;
     const assetRows = assets.filter((a) => matchesInclude(pick(a.name, a.Name) ?? "", wanted, ctx.includeMatch ?? profile.includeMatch));
@@ -282,6 +317,6 @@ export const odcConnector: Connector = {
       }
     }
 
-    return { portfolio: emptyPortfolio(profile, modules), notes, warnings };
+    return { portfolio: emptyPortfolio(profile, modules, envName), notes, warnings };
   },
 };

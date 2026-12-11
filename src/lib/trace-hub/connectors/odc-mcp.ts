@@ -3,6 +3,7 @@ import {
   emptyPortfolio,
   matchesInclude,
   type AssetCatalog,
+  type EnvironmentOption,
   type Connector,
   type ConnectionProfile,
   type ConnectorContext,
@@ -130,17 +131,11 @@ function appRowsOf(rows: Record<string, unknown>[]): AppRow[] {
   }));
 }
 
-/**
- * Opens the session and lists the apps, which is the first half of both a sync
- * and a listing. Keeping it in one place means a picker and a sync always agree
- * about what this tenant holds.
- */
-async function openAndListApps(
+/** Signs in and reads the tenant's tool catalog, which every read starts with. */
+async function openSession(
   profile: ConnectionProfile,
   ctx: ConnectorContext,
-): Promise<{ session: McpSession; host: string; apps: AppRow[]; notes: string[]; warnings: string[]; found: Partial<Record<LookupName, McpTool>> }> {
-  const notes: string[] = [];
-  const warnings: string[] = [];
+): Promise<{ session: McpSession; host: string; tools: McpTool[]; notes: string[] }> {
   if (!profile.host) throw new ConnectorError("This connection has no tenant host.");
   if (!readSignIn(profile.id)) {
     throw new ConnectorError(
@@ -162,10 +157,28 @@ async function openAndListApps(
   const server = await session.initialize();
   const tools = await session.listTools();
   markUsed(profile.id);
-  notes.push(
-    `Signed in to ${host} as a person; ${tools.length} tool(s) offered` +
-      `${server.serverName ? ` by ${server.serverName}` : ""}. No key or secret was used.`,
-  );
+  return {
+    session,
+    host,
+    tools,
+    notes: [
+      `Signed in to ${host} as a person; ${tools.length} tool(s) offered` +
+        `${server.serverName ? ` by ${server.serverName}` : ""}. No key or secret was used.`,
+    ],
+  };
+}
+
+/**
+ * Opens the session and lists the apps, which is the first half of both a sync
+ * and a listing. Keeping it in one place means a picker and a sync always agree
+ * about what this tenant holds.
+ */
+async function openAndListApps(
+  profile: ConnectionProfile,
+  ctx: ConnectorContext,
+): Promise<{ session: McpSession; host: string; apps: AppRow[]; notes: string[]; warnings: string[]; found: Partial<Record<LookupName, McpTool>> }> {
+  const warnings: string[] = [];
+  const { session, host, tools, notes } = await openSession(profile, ctx);
 
   const { found, missing } = resolveLookups(tools);
   if (missing.length > 0) {
@@ -202,6 +215,53 @@ export const odcMcpConnector: Connector = {
       "Sign in as yourself. The hub keeps the refresh token locally and renews the access token on its own.",
       "If the browser cannot reach the hub's loopback address, copy the address it lands on and paste it back here.",
     ],
+  },
+
+  // The tenant's own indexes are tenant-wide: the same entities and screens come
+  // back whichever environment you have in mind, because they describe the model
+  // rather than a deployment. So the environments are worth showing and a choice
+  // among them would narrow nothing, and claiming otherwise would be a lie about
+  // where the data came from.
+  environmentScoped: false,
+
+  async listEnvironments(
+    profile: ConnectionProfile,
+    ctx: ConnectorContext,
+  ): Promise<EnvironmentOption[]> {
+    const { session, tools } = await openSession(profile, ctx);
+    const envTool = pickTool(tools, { name: /env[_-]?list|list[_-]?env/i, describes: /environments/i });
+    if (!envTool) return [];
+
+    const portfolioTool = pickTool(tools, {
+      name: /portfolio[_-]?list/i,
+      describes: /portfolios/i,
+    });
+    const portfolios = new Map<string, string>();
+    if (portfolioTool) {
+      for (const row of await lookupRows(session, portfolioTool, undefined, ["portfolios", "items", "results"])) {
+        const key = pickStr(row, "key", "Key");
+        const name = pickStr(row, "name", "Name");
+        if (key && name) portfolios.set(key, name);
+      }
+    }
+
+    const saved = (profile.environment ?? "").toLowerCase();
+    return (await lookupRows(session, envTool, undefined, ["environments", "envs", "items", "results"])).map(
+      (row) => {
+        const name = pickStr(row, "name", "Name") ?? "Unnamed";
+        const key = pickStr(row, "key", "Key", "envKey") ?? name;
+        const portfolioKey = pickStr(row, "portfolioKey", "PortfolioKey");
+        return {
+          key,
+          name,
+          // Two portfolios can both hold a "Development", so the portfolio's
+          // name is what tells them apart. Its own domain is the fallback.
+          portfolio: (portfolioKey ? portfolios.get(portfolioKey) : undefined) ??
+            pickStr(row, "builtinDomain", "BuiltinDomain"),
+          isDefault: saved.length > 0 && (name.toLowerCase() === saved || key.toLowerCase() === saved),
+        };
+      },
+    );
   },
 
   async listAssets(profile: ConnectionProfile, ctx: ConnectorContext): Promise<AssetCatalog> {

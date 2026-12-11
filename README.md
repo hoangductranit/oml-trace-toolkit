@@ -125,6 +125,32 @@ rather than left to look like a mistake in your code.
 Service Center is the exception: its endpoint can only be asked for a module by name, so it has no
 listing to show and the picker asks you to type the names instead.
 
+### Which environment it reads from
+
+The same app is a different thing in Development and in Production, so the picker asks which
+environment to read before it lists anything, and re-lists when you change it — Production usually
+holds older revisions, and sometimes fewer apps:
+
+```bash
+npm run hub -- sync odc --list                      # environments, then the default one's assets
+npm run hub -- sync odc --list --env Production     # what Production holds right now
+npm run hub -- sync odc --env Production --only KidStart
+```
+
+The choice is remembered on the connection, and the environment is recorded on the cached portfolio,
+so the overview says which stage the findings came from rather than leaving you to remember. Two
+environments in different asset portfolios can share a name, so they are labelled the way the
+platform labels them: `Development (Finance)`.
+
+Two connectors genuinely cannot narrow this way. The ODC MCP connector reads the tenant's own
+indexes, which describe the model rather than a deployment, and Service Studio reads the module open
+in front of you; both still show the environments they can see, with the dropdown disabled and the
+reason given, instead of offering a choice that would quietly change nothing.
+
+A file is the other case. Nothing inside an `.oml` or a package says which environment it was
+exported from, so the import card has an **exported from** box: whatever you type is recorded as
+your word, in those words, and nothing is inferred when you leave it empty.
+
 | Connector | What it reads | What it needs |
 | --- | --- | --- |
 | `odc-mcp` | Apps, entities with attributes, screens, actions with signatures, structures, roles and references, from an ODC tenant's own read-only indexes | Nothing. You sign in through your browser |
@@ -359,7 +385,7 @@ plane, and costs nothing.
 ```bash
 npm run typecheck
 npm run lint
-npm test          # 160 tests: parsers, container probe, sync scope, cache, graph, audit, investigator, sign-in, CLI
+npm test          # 165 tests: parsers, container probe, sync scope and environment, cache, graph, audit, investigator, sign-in, CLI
 npm run build
 ```
 

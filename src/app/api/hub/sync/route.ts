@@ -17,6 +17,8 @@ export async function POST(request: Request) {
       include?: string[];
       withDependencies?: boolean;
       includeMatch?: "exact" | "substring";
+      environment?: string;
+      rememberEnvironment?: boolean;
       mode?: "delta" | "replace";
     };
     if (!body.id) throw new Error("Name the connection to sync.");
@@ -42,6 +44,8 @@ export async function POST(request: Request) {
       include,
       withDependencies: body.withDependencies ?? false,
       includeMatch: body.includeMatch ?? "exact",
+      environment: body.environment,
+      rememberEnvironment: body.rememberEnvironment ?? true,
       onProgress: (message) => progress.push(message),
     });
 
@@ -57,7 +61,11 @@ export async function POST(request: Request) {
       warnings: result.warnings,
       findings: analysis.findings.length,
       bySeverity: analysis.bySeverity,
-      portfolio: { id: result.portfolio.id, name: result.portfolio.name },
+      portfolio: {
+        id: result.portfolio.id,
+        name: result.portfolio.name,
+        stage: result.portfolio.environment?.stage,
+      },
     });
   } catch (error) {
     return jsonError(error, 502);

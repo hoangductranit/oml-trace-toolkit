@@ -23,6 +23,10 @@ export async function POST(request: Request) {
 
     const platform = (form.get("platform") as Platform | null) ?? undefined;
     const app = (form.get("app") as string | null) ?? undefined;
+    // Which environment the file was exported from. A file cannot say this —
+    // there is nothing in an .oml that names the environment it came out of —
+    // so it is recorded as what it is: the person's own word.
+    const environment = ((form.get("environment") as string | null) ?? "").trim() || undefined;
     const db = hubDb();
     // Imported files get a portfolio of their own rather than joining the demo
     // one, so removing them later leaves nothing of theirs behind and the sample
@@ -97,13 +101,23 @@ export async function POST(request: Request) {
       return Response.json({ notes, rejected, modules: 0, findings: 0, aiTokensUsed: 0 });
     }
 
+    const inherited = snapshot?.environment ?? existing?.environment;
     const portfolio: Portfolio = {
       id: portfolioId,
       name: snapshot?.name ?? existing?.name ?? "Imported modules",
       syncedAt: new Date().toISOString(),
-      environment: snapshot?.environment ?? existing?.environment,
+      environment: environment
+        ? {
+            platform: inherited?.platform ?? platform ?? "ODC",
+            host: inherited?.host,
+            stage: environment,
+          }
+        : inherited,
       modules,
     };
+    if (environment) {
+      notes.push(`Recorded as exported from ${environment}, on your word: the file does not say.`);
+    }
     const indexed = indexPortfolio(db, portfolio, "replace");
     setActivePortfolio(db, portfolioId);
     const analysis = analyzePortfolio(portfolio);

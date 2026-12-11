@@ -1,6 +1,7 @@
 import {
   ConnectorError,
   type AssetCatalog,
+  type EnvironmentOption,
   emptyPortfolio,
   httpBinary,
   httpJson,
@@ -312,6 +313,28 @@ export const lifeTimeConnector: Connector = {
     url: ({ host }) => (host ? `https://${host}/lifetime/ServiceAccounts.aspx` : undefined),
   },
 
+  environmentScoped: true,
+
+  async listEnvironments(
+    profile: ConnectionProfile,
+    ctx: ConnectorContext,
+  ): Promise<EnvironmentOption[]> {
+    const { auth, base } = await lifeTimeApplications(profile, ctx);
+    const rows = await httpJson<{ Key?: string; Name?: string }[]>(`${base}/environments`, {
+      headers: auth,
+    });
+    const saved = (profile.environment ?? "development").toLowerCase();
+    return rows.map((row, index) => {
+      const name = row.Name ?? "Unnamed";
+      const key = row.Key ?? name;
+      return {
+        key,
+        name,
+        isDefault: name.toLowerCase() === saved || key.toLowerCase() === saved || index === 0,
+      };
+    });
+  },
+
   async listAssets(profile: ConnectionProfile, ctx: ConnectorContext): Promise<AssetCatalog> {
     const { apps } = await lifeTimeApplications(profile, ctx);
     return {
@@ -344,9 +367,12 @@ export const lifeTimeConnector: Connector = {
     const environments = await httpJson<{ Key?: string; Name?: string }[]>(`${base}/environments`, {
       headers: auth,
     });
+    // A sync's own choice wins over the connection's saved one, by key or name.
+    const chosen = (ctx.environment ?? profile.environment ?? "development").toLowerCase();
     const environment =
       environments.find(
-        (e) => (e.Name ?? "").toLowerCase() === (profile.environment ?? "development").toLowerCase(),
+        (e) =>
+          (e.Key ?? "").toLowerCase() === chosen || (e.Name ?? "").toLowerCase() === chosen,
       ) ?? environments[0];
     if (!environment?.Key) {
       throw new ConnectorError(
@@ -391,7 +417,7 @@ export const lifeTimeConnector: Connector = {
         "No module could be read. The source-code download is capped (around 150 MB per request), so a very large application may need to be fetched per module instead.",
       );
     }
-    return { portfolio: emptyPortfolio(profile, modules), notes, warnings };
+    return { portfolio: emptyPortfolio(profile, modules, environment.Name), notes, warnings };
   },
 };
 

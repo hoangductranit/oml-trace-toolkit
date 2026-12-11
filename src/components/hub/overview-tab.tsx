@@ -107,7 +107,9 @@ export function OverviewTab({
             <CardDescription>
               {overview.portfolio?.host
                 ? `${overview.portfolio.host} · ${overview.portfolio.stage ?? "unknown stage"}`
-                : "Imported from local files"}
+                : overview.portfolio?.stage
+                  ? `Imported from local files · exported from ${overview.portfolio.stage}`
+                  : "Imported from local files"}
               {overview.lastSync
                 ? ` · last refreshed ${new Date(overview.lastSync.at).toLocaleString()}`
                 : ""}

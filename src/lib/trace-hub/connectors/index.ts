@@ -3,6 +3,7 @@ import path from "node:path";
 import { hubDir } from "../db/connection";
 import type {
   AssetCatalog,
+  EnvironmentOption,
   IncludeMatch,
   Connector,
   ConnectionProfile,
@@ -126,10 +127,41 @@ export function secretSources(profile: ConnectionProfile): {
  * This is what the Sync button asks for first, so a person picks the app they
  * care about instead of pulling a whole tenant into the cache.
  */
-export async function listAssets(profile: ConnectionProfile): Promise<AssetCatalog | undefined> {
+export async function listAssets(
+  profile: ConnectionProfile,
+  environment?: string,
+): Promise<AssetCatalog | undefined> {
   const connector = connectorFor(profile.kind);
   if (!connector.listAssets) return undefined;
-  return connector.listAssets(profile, { secret: secretReader(profile.id) });
+  return connector.listAssets(profile, { secret: secretReader(profile.id), environment });
+}
+
+/**
+ * The environments a connection could read, and whether choosing one changes
+ * anything. A connector that reads a model rather than a deployment answers
+ * `scoped: false`, and the picker says so instead of offering a false choice.
+ */
+export async function listEnvironments(profile: ConnectionProfile): Promise<{
+  scoped: boolean;
+  environments: EnvironmentOption[];
+  current?: string;
+}> {
+  const connector = connectorFor(profile.kind);
+  const scoped = connector.environmentScoped ?? false;
+  if (!connector.listEnvironments) {
+    return { scoped, environments: [], current: profile.environment };
+  }
+  try {
+    return {
+      scoped,
+      environments: await connector.listEnvironments(profile, { secret: secretReader(profile.id) }),
+      current: profile.environment,
+    };
+  } catch {
+    // An environment listing is a convenience: a tenant that will not give one
+    // should not stop a sync, which can still use the connection's own.
+    return { scoped, environments: [], current: profile.environment };
+  }
 }
 
 export interface SyncOptions {
@@ -137,6 +169,10 @@ export interface SyncOptions {
   include?: string[];
   /** How those names are compared; exact, as a choice from a list, by default. */
   includeMatch?: IncludeMatch;
+  /** Environment to read this time, by name or key. */
+  environment?: string;
+  /** Keep that environment as the connection's own for later syncs. */
+  rememberEnvironment?: boolean;
   /** Also read what the chosen assets reference, and what those reference. */
   withDependencies?: boolean;
   /** How many times to follow references outward. */
@@ -154,6 +190,7 @@ export async function syncProfile(
   const ctx = {
     secret: secretReader(profile.id),
     includeMatch: options.includeMatch ?? profile.includeMatch,
+    environment: options.environment ?? profile.environment,
     onProgress: options.onProgress,
   };
 
@@ -221,6 +258,10 @@ export async function syncProfile(
 
   upsertProfile({
     ...profile,
+    environment:
+      options.rememberEnvironment && options.environment
+        ? options.environment
+        : profile.environment,
     lastSyncAt: new Date().toISOString(),
     lastSyncModules: result.portfolio.modules.length,
   });

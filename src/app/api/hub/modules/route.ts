@@ -45,7 +45,11 @@ export async function GET(request: Request) {
       return Response.json({ module: mod });
     }
     return Response.json({
-      portfolio: { id: portfolio.id, name: portfolio.name },
+      portfolio: {
+        id: portfolio.id,
+        name: portfolio.name,
+        stage: portfolio.environment?.stage,
+      },
       modules: portfolio.modules.map(summarise),
       importedSources: IMPORTED_SOURCES,
     });
@@ -99,7 +103,11 @@ export async function DELETE(request: Request) {
 
     return Response.json({
       ...result,
-      portfolio: { id: portfolio.id, name: portfolio.name },
+      portfolio: {
+        id: portfolio.id,
+        name: portfolio.name,
+        stage: portfolio.environment?.stage,
+      },
       findings,
       aiTokensUsed: 0,
     });
