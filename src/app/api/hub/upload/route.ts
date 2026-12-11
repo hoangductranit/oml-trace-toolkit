@@ -1,6 +1,7 @@
 import { assertSameOrigin, hubDb, jsonError } from "@/lib/trace-hub/server";
 import { indexPortfolio, writeFindings } from "@/lib/trace-hub/db/indexer";
 import { activePortfolioId, loadPortfolio, setActivePortfolio } from "@/lib/trace-hub/db/queries";
+import { DEMO_PORTFOLIO_ID } from "@/lib/trace-hub/demo/portfolio";
 import { applyImportPolicy, parseFile } from "@/lib/trace-hub/parsers";
 import { analyzePortfolio } from "@/lib/trace-hub/analyzer";
 import type { OmlModule, Platform, Portfolio } from "@/lib/trace-hub/types";
@@ -22,7 +23,13 @@ export async function POST(request: Request) {
     const platform = (form.get("platform") as Platform | null) ?? undefined;
     const app = (form.get("app") as string | null) ?? undefined;
     const db = hubDb();
-    const portfolioId = (form.get("portfolio") as string | null) ?? activePortfolioId(db) ?? "local";
+    // Imported files get a portfolio of their own rather than joining the demo
+    // one, so removing them later leaves nothing of theirs behind and the sample
+    // data never reads as a leftover of your own upload.
+    const active = activePortfolioId(db);
+    const portfolioId =
+      (form.get("portfolio") as string | null) ??
+      (active && active !== DEMO_PORTFOLIO_ID ? active : "local");
     const existing = loadPortfolio(db, portfolioId);
 
     // Dropped files are ODC assets unless the caller says otherwise; a

@@ -193,6 +193,15 @@ uploaded file itself was never written to disk, so nothing else of it remains. `
 and `hub remove --imported` do the same from a terminal. A reference from another module to a removed
 one is left alone on purpose: the dependency is still real, and the graph shows it as unresolved.
 
+Imported files get a portfolio of their own rather than joining the demo one, so removing them leaves
+nothing of yours behind. What removal does leave is everything else that was cached — the demo
+portfolio, an earlier sync — and since the overview, findings, architecture, flows and data model all
+read that same cache, they keep having something to show. When you want the hub genuinely empty,
+**Clear everything** in the Sync tab (or `hub clear --yes`) drops every portfolio with every module,
+finding, flow, entity, code fragment and search row, and records that you did it so the demo
+portfolio is not seeded back on the next page load. Your connections and sign-ins are kept, since
+they are not cache; **Load the demo portfolio** (or `hub seed`) brings the sample data back.
+
 ## Two platforms, two architecture models
 
 The audit judges each platform by the model that platform actually has, and never by the other's.
@@ -267,7 +276,7 @@ plane, and costs nothing.
 ```bash
 npm run typecheck
 npm run lint
-npm test          # 134 tests: parsers, cache, graph, audit, investigator, sign-in, CLI
+npm test          # 139 tests: parsers, cache, graph, audit, investigator, sign-in, CLI
 npm run build
 ```
 

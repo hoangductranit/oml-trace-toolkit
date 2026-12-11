@@ -729,3 +729,63 @@ export function writeFindings(db: Db, portfolioId: string, findings: Finding[]):
   });
   run();
 }
+
+export interface ClearResult {
+  portfolios: number;
+  modules: number;
+  findings: number;
+  elements: number;
+  searchRows: number;
+}
+
+/**
+ * Empties the whole cache: every portfolio, including the demo one, and
+ * everything derived from it.
+ *
+ * This is what "clear everything" has to mean for a tool whose tabs all read
+ * the same cache. Removing the modules you imported leaves whatever else was
+ * cached — the demo portfolio, an earlier sync — and the overview, findings,
+ * architecture, flows and data model keep answering from that, which reads as
+ * if your files were still there. So this clears the lot and records that it
+ * happened, because an empty cache the hub quietly re-seeds is not empty.
+ */
+export function clearCache(db: Db): ClearResult {
+  const count = (table: string) =>
+    (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+
+  const before: ClearResult = {
+    portfolios: count("portfolios"),
+    modules: count("modules"),
+    findings: count("findings"),
+    elements: count("elements"),
+    searchRows: count("search_fts"),
+  };
+
+  const tables = [
+    "search_fts",
+    "findings",
+    "extraction_gaps",
+    "code_fragments",
+    "foreign_keys",
+    "entity_indexes",
+    "attributes",
+    "entities",
+    "entity_ops",
+    "nodes",
+    "elements",
+    "module_deps",
+    "modules",
+    "sync_state",
+    "token_ledger",
+    "portfolios",
+  ];
+
+  const run = db.transaction(() => {
+    for (const table of tables) db.prepare(`DELETE FROM ${table}`).run();
+    db.prepare("DELETE FROM hub_meta WHERE key = 'active_portfolio'").run();
+    setMeta(db, "cleared_at", new Date().toISOString());
+  });
+  run();
+
+  return before;
+}

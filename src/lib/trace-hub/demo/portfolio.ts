@@ -442,8 +442,7 @@ const claimsCs: OmlModule = {
   digest: "demo-cs-77",
   lastModifiedBy: "miguel.sousa",
   lastModifiedAt: "2026-12-02T11:45:00Z",
-  sourceKind: "oml-binary",
-  sourcePath: "imports/Claims_CS.oml",
+  sourceKind: "demo",
   sizeBytes: 2_310_400,
   extractionGaps: [
     {

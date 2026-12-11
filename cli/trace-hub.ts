@@ -17,7 +17,7 @@ import {
   openDb,
   type Db,
 } from "../src/lib/trace-hub/db/connection";
-import { indexPortfolio, removeModules, writeFindings } from "../src/lib/trace-hub/db/indexer";
+import { clearCache, indexPortfolio, removeModules, writeFindings } from "../src/lib/trace-hub/db/indexer";
 import {
   activePortfolioId,
   entityTouch,
@@ -148,6 +148,7 @@ function cmdStatus(args: Args): void {
 
 function cmdSeed(args: Args): void {
   const db = openDb();
+  db.prepare("DELETE FROM hub_meta WHERE key = 'cleared_at'").run();
   const portfolio = demoPortfolio();
   const result = indexPortfolio(db, portfolio, "replace");
   setActivePortfolio(db, portfolio.id);
@@ -845,6 +846,31 @@ function cmdRemove(args: Args): void {
   }
 }
 
+/**
+ * Empties the cache, all of it.
+ *
+ * `remove` takes modules out and leaves whatever else was cached, so the hub
+ * still has something to show. This is the one that leaves nothing, and the demo
+ * portfolio is not seeded again afterwards.
+ */
+function cmdClear(args: Args): void {
+  const db = openDb();
+  if (!args.flags.yes) {
+    fail(
+      "This empties the whole cache: every portfolio, module, finding, flow, entity and search row.",
+      "Run it again with --yes once you are sure. `hub remove <module>` takes out one module instead, and `hub seed` puts the demo portfolio back.",
+    );
+  }
+
+  const cleared = clearCache(db);
+  if (asJson(args.flags)) return out(JSON.stringify({ cleared }, null, 2));
+  out(
+    `Cleared ${cleared.portfolios} portfolio(s): ${cleared.modules} modules, ${cleared.elements} ` +
+      `elements, ${cleared.findings} findings and ${cleared.searchRows} search rows.`,
+  );
+  out("The cache is empty and stays that way. `hub seed` loads the demo portfolio again.");
+}
+
 function cmdExport(args: Args): void {
   const db = openOrFail();
   const portfolio = requirePortfolio(db, args.flags.portfolio as string | undefined);
@@ -895,6 +921,7 @@ function cmdHelp(): void {
   out("  credentials <connection>        type its credentials once (--show, --forget)");
   out("  sync [<connection>] [--full]    read an environment; delta by default");
   out("  remove <module>... | --imported  take modules and their findings back out");
+  out("  clear --yes                     empty the whole cache, every portfolio of it");
   out("  export [--out file.json]        write the whole model out as a snapshot");
   out();
   out("Add --json to any read command to get machine-readable output.");
@@ -962,6 +989,10 @@ async function main(): Promise<void> {
       case "remove":
       case "forget":
         cmdRemove(args);
+        break;
+      case "clear":
+      case "reset":
+        cmdClear(args);
         break;
       case "export":
         cmdExport(args);

@@ -58,6 +58,34 @@ export function HubShell() {
     );
   }
 
+  // An empty cache has nothing for the other tabs to answer from, so the whole
+  // hub says so once and offers the two ways out, rather than seven tabs each
+  // reporting a missing portfolio.
+  if (overview?.empty) {
+    return (
+      <div className="space-y-5">
+        <header>
+          <h1 className="text-2xl font-semibold tracking-tight">OML Trace Hub</h1>
+          <p className="text-muted-foreground text-sm">
+            The cache is empty — nothing read, nothing analysed, 0 AI tokens.
+          </p>
+        </header>
+        <Card>
+          <CardContent className="space-y-2 py-6 text-sm">
+            <p className="font-medium">There is nothing in the cache.</p>
+            <p className="text-muted-foreground">
+              Every tab — overview, audit findings, architecture, flows and the data model — reads
+              this one local cache, so they are all empty too. Import a module or application file
+              below, sign in to an environment and sync it, or load the demo portfolio to look
+              around.
+            </p>
+          </CardContent>
+        </Card>
+        <SyncTab onChanged={refresh} />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4">

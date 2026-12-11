@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import {
+  Database,
   ExternalLink,
   KeyRound,
   Loader2,
@@ -97,6 +98,7 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
   const [label, setLabel] = useState("");
   const [newSecrets, setNewSecrets] = useState<Record<string, string>>({});
   const [allowTraditional, setAllowTraditional] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -113,10 +115,13 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
       counts: { gaps: number; screens: number; actions: number; entities: number };
     }[];
     importedSources: string[];
+    portfolio?: { id: string; name: string };
   }>(`/api/hub/modules?v=${version}`);
   const imported = (modules.data?.modules ?? []).filter((mod) =>
     (modules.data?.importedSources ?? []).includes(mod.sourceKind),
   );
+  const cached = modules.data?.modules.length ?? 0;
+  const portfolioName = modules.data?.portfolio?.name;
 
   const selected = connectors.find((connector) => connector.kind === kind);
 
@@ -196,6 +201,40 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
           ? "That emptied the portfolio, so it is gone from the cache too."
           : `${result.findings ?? 0} findings after the re-audit.`,
       ]);
+      await reload();
+      await onChanged();
+    }
+  }
+
+  async function clearEverything() {
+    const result = await act("clear", async () => {
+      const response = await fetch("/api/hub/reset", { method: "DELETE" });
+      const body = (await response.json()) as {
+        error?: string;
+        cleared?: { portfolios: number; modules: number; findings: number; searchRows: number };
+      };
+      if (!response.ok) throw new Error(body.error ?? "Clearing the cache failed.");
+      return body;
+    });
+    if (result) {
+      const cleared = result.cleared;
+      setLog([
+        `Cleared ${cleared?.portfolios ?? 0} portfolio(s): ${cleared?.modules ?? 0} modules, ` +
+          `${cleared?.findings ?? 0} findings and ${cleared?.searchRows ?? 0} search rows are gone.`,
+        "Every tab is empty now, and the demo portfolio will not come back on its own.",
+      ]);
+      setConfirmClear(false);
+      await reload();
+      await onChanged();
+    }
+  }
+
+  async function loadDemo() {
+    const result = await act("demo", () =>
+      postJson<{ modules: number; findings: number }>("/api/hub/reset", {}),
+    );
+    if (result) {
+      setLog([`Loaded the demo portfolio: ${result.modules} modules, ${result.findings} findings.`]);
       await reload();
       await onChanged();
     }
@@ -506,6 +545,67 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
           </CardContent>
         </Card>
       ) : null}
+
+      <Card className={cached > 0 ? "border-destructive/30" : undefined}>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm font-medium">Clear the cache</CardTitle>
+          <CardDescription>
+            Removing an imported module takes that module out, and leaves everything else that was
+            cached — the demo portfolio, an earlier sync — which is why the overview, findings,
+            architecture, flows and data model still have something to show. This empties the lot:
+            every portfolio, every module, finding, flow, entity, code fragment and search row.
+            Nothing is kept, and the demo portfolio does not come back on its own.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-muted-foreground text-sm">
+            {cached > 0
+              ? `The cache holds ${cached} module${cached === 1 ? "" : "s"} right now${
+                  portfolioName ? ` in ${portfolioName}` : ""
+                }.`
+              : "The cache is empty. Import a file, sync a connection, or load the demo portfolio for a look around."}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {cached > 0 ? (
+              confirmClear ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onClick={() => void clearEverything()}
+                    disabled={busy === "clear"}
+                  >
+                    {busy === "clear" ? <Loader2 className="animate-spin" /> : <Trash2 />}
+                    Yes, clear everything
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setConfirmClear(false)}>
+                    Keep it
+                  </Button>
+                  <span className="text-muted-foreground text-xs">
+                    Only the cache goes. Your files were never stored, and your connections and
+                    sign-ins are kept.
+                  </span>
+                </>
+              ) : (
+                <Button size="sm" variant="outline" onClick={() => setConfirmClear(true)}>
+                  <Trash2 />
+                  Clear everything
+                </Button>
+              )
+            ) : (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void loadDemo()}
+                disabled={busy === "demo"}
+              >
+                {busy === "demo" ? <Loader2 className="animate-spin" /> : <Database />}
+                Load the demo portfolio
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
       {log.length > 0 ? (
         <Card>

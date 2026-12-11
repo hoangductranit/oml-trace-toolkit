@@ -1,5 +1,5 @@
 import "server-only";
-import { dbExists, openDb, setMeta, type Db } from "./db/connection";
+import { dbExists, getMeta, openDb, setMeta, type Db } from "./db/connection";
 import { indexPortfolio, writeFindings } from "./db/indexer";
 import { loadPortfolio } from "./db/queries";
 import { demoPortfolio } from "./demo/portfolio";
@@ -19,14 +19,24 @@ export function hubDb(): Db {
   const fresh = !dbExists();
   const db = openDb();
 
-  if (fresh && !seeded) {
+  // Once the cache has been cleared on purpose, an empty hub is the answer the
+  // user asked for: re-seeding the demo here would put data back on every tab a
+  // moment after they emptied it.
+  if (fresh && !seeded && !getMeta(db, "cleared_at")) {
     seeded = true;
-    const portfolio = demoPortfolio();
-    indexPortfolio(db, portfolio, "replace");
-    setMeta(db, "active_portfolio", portfolio.id);
-    writeFindings(db, portfolio.id, analyzePortfolio(portfolio).findings);
+    seedDemo(db);
   }
   return db;
+}
+
+/** Loads the sample portfolio, on a first run or when the user asks for it back. */
+export function seedDemo(db: Db): Portfolio {
+  const portfolio = demoPortfolio();
+  db.prepare("DELETE FROM hub_meta WHERE key = 'cleared_at'").run();
+  indexPortfolio(db, portfolio, "replace");
+  setMeta(db, "active_portfolio", portfolio.id);
+  writeFindings(db, portfolio.id, analyzePortfolio(portfolio).findings);
+  return portfolio;
 }
 
 export function portfolioOrThrow(db: Db, id?: string): Portfolio {

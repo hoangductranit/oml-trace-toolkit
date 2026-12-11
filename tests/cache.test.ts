@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { openMemoryDb, setMeta } from "@/lib/trace-hub/db/connection";
-import { indexPortfolio, removeModules, writeFindings } from "@/lib/trace-hub/db/indexer";
+import { getMeta, openMemoryDb, setMeta } from "@/lib/trace-hub/db/connection";
+import { clearCache, indexPortfolio, removeModules, writeFindings } from "@/lib/trace-hub/db/indexer";
 import {
   entityTouch,
   findReferences,
   hubOverview,
   listExtractionGaps,
   listFindings,
+  listPortfolios,
   loadPortfolio,
   search,
 } from "@/lib/trace-hub/db/queries";
@@ -163,6 +164,55 @@ describe("taking a module back out of the cache", () => {
     const consumers = findReferences(db, "Claims_CS");
     expect(consumers.length).toBeGreaterThanOrEqual(0);
     expect(loadPortfolio(db, "demo")!.modules.some((mod) => mod.dependencies.length > 0)).toBe(true);
+  });
+});
+
+describe("clearing the whole cache", () => {
+  it("leaves nothing for any tab to answer from", () => {
+    const { db } = seeded();
+    const cleared = clearCache(db);
+
+    expect(cleared.modules).toBeGreaterThan(0);
+    expect(cleared.findings).toBeGreaterThan(0);
+
+    expect(hubOverview(db)).toBeUndefined();
+    expect(loadPortfolio(db)).toBeUndefined();
+    expect(listPortfolios(db)).toEqual([]);
+    expect(listFindings(db, {})).toEqual([]);
+    expect(listExtractionGaps(db)).toEqual([]);
+    expect(search(db, "Claim")).toEqual([]);
+    expect(entityTouch(db, "Claim")).toEqual([]);
+    expect(getMeta(db, "active_portfolio")).toBeUndefined();
+  });
+
+  it("records that it was cleared, so the demo is not seeded back on the next read", () => {
+    const { db } = seeded();
+    clearCache(db);
+    expect(getMeta(db, "cleared_at")).toBeTruthy();
+  });
+
+  it("reports what it removed, not what is left", () => {
+    const { db, portfolio } = seeded();
+    const cleared = clearCache(db);
+    expect(cleared.portfolios).toBe(1);
+    expect(cleared.modules).toBe(portfolio.modules.length);
+    expect(clearCache(db)).toEqual({
+      portfolios: 0,
+      modules: 0,
+      findings: 0,
+      elements: 0,
+      searchRows: 0,
+    });
+  });
+});
+
+describe("the demo portfolio does not pretend to be your import", () => {
+  it("has no module that the imported-file removal would pick up", () => {
+    const importedSources = ["oml-binary", "package-zip", "outdoc-xml", "snapshot-json"];
+    const pretenders = demoPortfolio().modules.filter((mod) =>
+      importedSources.includes(mod.sourceKind),
+    );
+    expect(pretenders).toEqual([]);
   });
 });
 

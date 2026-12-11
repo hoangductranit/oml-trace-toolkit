@@ -81,6 +81,32 @@ describe("the command line", () => {
     expect(rules.length).toBeGreaterThan(90);
   });
 
+  it("refuses to clear the cache without --yes, then empties it", () => {
+    let refused = "";
+    try {
+      hub("clear");
+    } catch (error) {
+      refused = String((error as { stderr?: string }).stderr ?? "");
+    }
+    expect(refused).toMatch(/--yes/);
+    expect(JSON.parse(hub("status", "--json")).counts.modules).toBeGreaterThan(0);
+
+    const cleared = JSON.parse(hub("clear", "--yes", "--json")) as {
+      cleared: { modules: number; findings: number };
+    };
+    expect(cleared.cleared.modules).toBeGreaterThan(0);
+
+    let afterwards = "";
+    try {
+      hub("status");
+    } catch (error) {
+      afterwards = String((error as { stderr?: string }).stderr ?? "");
+    }
+    expect(afterwards).toMatch(/no portfolio|empty/i);
+
+    hub("seed");
+  }, 180_000);
+
   it("exports a snapshot that can be imported again", () => {
     const file = path.join(hubDir, "snapshot.json");
     hub("export", "--out", file);
