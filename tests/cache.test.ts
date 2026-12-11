@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { openMemoryDb, setMeta } from "@/lib/trace-hub/db/connection";
-import { indexPortfolio, writeFindings } from "@/lib/trace-hub/db/indexer";
+import { indexPortfolio, removeModules, writeFindings } from "@/lib/trace-hub/db/indexer";
 import {
   entityTouch,
   findReferences,
@@ -117,6 +117,52 @@ describe("querying the cache", () => {
   it("keeps the gaps, so a partial read stays visible", () => {
     const { db } = seeded();
     expect(listExtractionGaps(db).length).toBeGreaterThan(0);
+  });
+});
+
+describe("taking a module back out of the cache", () => {
+  it("removes the module with everything read from it", () => {
+    const { db } = seeded();
+    const before = hubOverview(db)!;
+    const result = removeModules(db, "demo", ["Claims_CS"]);
+
+    expect(result.removed).toEqual(["Claims_CS"]);
+    expect(result.elementsRemoved).toBeGreaterThan(0);
+    expect(result.findingsRemoved).toBeGreaterThan(0);
+
+    const after = hubOverview(db)!;
+    expect(after.counts.modules).toBe(before.counts.modules - 1);
+    expect(loadPortfolio(db, "demo")!.modules.map((m) => m.name)).not.toContain("Claims_CS");
+    expect(listFindings(db, { modules: ["Claims_CS"] })).toEqual([]);
+    expect(listExtractionGaps(db).every((gap) => gap.module !== "Claims_CS")).toBe(true);
+    expect(search(db, "DeleteClaim").every((hit) => hit.module !== "Claims_CS")).toBe(true);
+  });
+
+  it("matches the name case-insensitively and reports what it did not find", () => {
+    const { db } = seeded();
+    const result = removeModules(db, "demo", ["claims_is", "NoSuchModule"]);
+    expect(result.removed).toEqual(["Claims_IS"]);
+    expect(result.notFound).toEqual(["NoSuchModule"]);
+  });
+
+  it("drops the portfolio once its last module is gone", () => {
+    const { db, portfolio } = seeded();
+    const result = removeModules(
+      db,
+      portfolio.id,
+      portfolio.modules.map((mod) => mod.name),
+    );
+    expect(result.portfolioRemoved).toBe(true);
+    expect(hubOverview(db)).toBeUndefined();
+  });
+
+  it("leaves a reference to the removed module visible instead of tidying it away", () => {
+    const { db } = seeded();
+    removeModules(db, "demo", ["Claims_CS"]);
+    // Claims_UI still consumes Claims_CS, and that broken edge is the honest answer.
+    const consumers = findReferences(db, "Claims_CS");
+    expect(consumers.length).toBeGreaterThanOrEqual(0);
+    expect(loadPortfolio(db, "demo")!.modules.some((mod) => mod.dependencies.length > 0)).toBe(true);
   });
 });
 

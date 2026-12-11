@@ -17,7 +17,7 @@ import {
   openDb,
   type Db,
 } from "../src/lib/trace-hub/db/connection";
-import { indexPortfolio, writeFindings } from "../src/lib/trace-hub/db/indexer";
+import { indexPortfolio, removeModules, writeFindings } from "../src/lib/trace-hub/db/indexer";
 import {
   activePortfolioId,
   entityTouch,
@@ -636,6 +636,59 @@ async function cmdCredentials(args: Args): Promise<void> {
   out(`Ready: npm run hub -- sync ${profile!.id}`);
 }
 
+/**
+ * Takes imported modules back out of the cache. `--imported` removes everything
+ * that came from a dropped file, which is how an import is undone.
+ */
+function cmdRemove(args: Args): void {
+  const db = openOrFail();
+  const portfolio = requirePortfolio(db, args.flags.portfolio as string | undefined);
+  const importedSources = ["oml-binary", "package-zip", "outdoc-xml", "snapshot-json"];
+
+  const targets = args.flags.imported
+    ? portfolio.modules
+        .filter((mod) => importedSources.includes(mod.sourceKind))
+        .map((mod) => mod.name)
+    : args.positional;
+
+  if (targets.length === 0) {
+    fail(
+      args.flags.imported
+        ? "Nothing in this portfolio came from a dropped file."
+        : "Name the module(s) to remove, or pass --imported for every file import.",
+      portfolio.modules
+        .map((mod) => `  ${mod.name} (${mod.sourceKind})`)
+        .join("\n"),
+    );
+  }
+
+  const result = removeModules(db, portfolio.id, targets);
+  if (result.notFound.length > 0) {
+    out(`Not in the cache: ${result.notFound.join(", ")}.`);
+  }
+  if (result.removed.length === 0) {
+    out("Nothing was removed.");
+    return;
+  }
+
+  out(
+    `Removed ${result.removed.join(", ")} with ${result.elementsRemoved} element(s) and ` +
+      `${result.findingsRemoved} finding(s).`,
+  );
+
+  if (result.portfolioRemoved) {
+    out(`That emptied portfolio ${portfolio.id}, so it is gone from the cache too.`);
+    return;
+  }
+
+  const remaining = loadPortfolio(db, portfolio.id);
+  if (remaining) {
+    const analysis = analyzePortfolio(remaining);
+    writeFindings(db, portfolio.id, analysis.findings);
+    out(`Re-audited what is left: ${analysis.findings.length} finding(s), 0 AI tokens.`);
+  }
+}
+
 function cmdExport(args: Args): void {
   const db = openOrFail();
   const portfolio = requirePortfolio(db, args.flags.portfolio as string | undefined);
@@ -683,6 +736,7 @@ function cmdHelp(): void {
   out("  connect --kind <connector>      save a connection");
   out("  credentials <connection>        type its credentials once (--show, --forget)");
   out("  sync [<connection>] [--full]    read an environment; delta by default");
+  out("  remove <module>... | --imported  take modules and their findings back out");
   out("  export [--out file.json]        write the whole model out as a snapshot");
   out();
   out("Add --json to any read command to get machine-readable output.");
@@ -743,6 +797,10 @@ async function main(): Promise<void> {
         break;
       case "portfolios":
         cmdPortfolios(args);
+        break;
+      case "remove":
+      case "forget":
+        cmdRemove(args);
         break;
       case "export":
         cmdExport(args);

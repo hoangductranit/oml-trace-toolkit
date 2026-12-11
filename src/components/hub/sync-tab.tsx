@@ -77,6 +77,21 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
+  const modules = useHubData<{
+    modules: {
+      name: string;
+      platform: string;
+      sourceKind: string;
+      sourcePath?: string;
+      sizeBytes?: number;
+      counts: { gaps: number; screens: number; actions: number; entities: number };
+    }[];
+    importedSources: string[];
+  }>(`/api/hub/modules?v=${version}`);
+  const imported = (modules.data?.modules ?? []).filter((mod) =>
+    (modules.data?.importedSources ?? []).includes(mod.sourceKind),
+  );
+
   const selected = connectors.find((connector) => connector.kind === kind);
 
   async function reload() {
@@ -125,6 +140,35 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
         ...(result.progress ?? []),
         ...(result.warnings ?? []),
         `${result.findings ?? 0} findings after sync.`,
+      ]);
+      await reload();
+      await onChanged();
+    }
+  }
+
+  async function removeImported(names: string[], all = false) {
+    const query = all
+      ? "imported=1"
+      : names.map((name) => `name=${encodeURIComponent(name)}`).join("&");
+    const result = await act(`remove-${all ? "all" : names.join(",")}`, async () => {
+      const response = await fetch(`/api/hub/modules?${query}`, { method: "DELETE" });
+      const body = (await response.json()) as {
+        error?: string;
+        removed?: string[];
+        findingsRemoved?: number;
+        portfolioRemoved?: boolean;
+        findings?: number;
+      };
+      if (!response.ok) throw new Error(body.error ?? "The removal failed.");
+      return body;
+    });
+    if (result) {
+      setLog([
+        `Removed ${result.removed?.join(", ") ?? "nothing"} and everything read from them, ` +
+          `including ${result.findingsRemoved ?? 0} finding(s).`,
+        result.portfolioRemoved
+          ? "That emptied the portfolio, so it is gone from the cache too."
+          : `${result.findings ?? 0} findings after the re-audit.`,
       ]);
       await reload();
       await onChanged();
@@ -194,6 +238,63 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
           </div>
         </CardContent>
       </Card>
+
+      {imported.length > 0 ? (
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <CardTitle className="text-sm font-medium">Imported from files</CardTitle>
+                <CardDescription>
+                  Removing one takes its screens, actions, entities, code, search rows and findings
+                  out of the cache with it, and the audit is re-run on what is left. The file itself
+                  was never stored, so nothing else of it remains.
+                </CardDescription>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => void removeImported([], true)}
+                disabled={busy === "remove-all"}
+              >
+                {busy === "remove-all" ? <Loader2 className="animate-spin" /> : <Trash2 />}
+                Remove all {imported.length}
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {imported.map((mod) => (
+              <div
+                key={mod.name}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <p className="flex items-center gap-2 text-sm font-medium">
+                    {mod.name}
+                    <Badge variant="outline">{mod.platform}</Badge>
+                  </p>
+                  <p className="text-muted-foreground text-xs">
+                    {mod.sourcePath ?? mod.sourceKind}
+                    {mod.sizeBytes ? ` · ${(mod.sizeBytes / 1024).toFixed(0)} KB` : ""} ·{" "}
+                    {mod.counts.screens} screens · {mod.counts.actions} actions ·{" "}
+                    {mod.counts.entities} entities
+                    {mod.counts.gaps > 0 ? ` · ${mod.counts.gaps} gap(s)` : ""}
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void removeImported([mod.name])}
+                  disabled={busy === `remove-${mod.name}`}
+                >
+                  {busy === `remove-${mod.name}` ? <Loader2 className="animate-spin" /> : <Trash2 />}
+                  Remove
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader className="pb-3">

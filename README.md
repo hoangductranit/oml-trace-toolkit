@@ -64,6 +64,7 @@ npm run hub -- search "expand inline"
 npm run hub -- gaps
 npm run hub -- rules
 npm run hub -- import ./exports/Claims_CS.oml ./exports/ClaimsApp.oap
+npm run hub -- remove Claims_CS          # or --imported for every file import
 npm run hub -- export --out snapshot.json
 ```
 
@@ -129,6 +130,13 @@ one. The hub reads the container, recovers any fragment that is only compressed,
 as an extraction gap, so an encrypted module lands in the cache as a shell — name, size, platform
 version, digest — and no rule ever pretends it read the logic. For screens, action flows, SQL and
 JavaScript, use a connection: Service Studio's MCP server for O11, or the ODC APIs for a tenant.
+
+An import is reversible. The Sync tab lists every module that came from a file, and **Remove** takes
+that module out with everything read from it: elements, flow nodes, entities, code fragments,
+extraction gaps, findings and search rows, after which the audit is re-run on what is left. The
+uploaded file itself was never written to disk, so nothing else of it remains. `hub remove <module>`
+and `hub remove --imported` do the same from a terminal. A reference from another module to a removed
+one is left alone on purpose: the dependency is still real, and the graph shows it as unresolved.
 
 ## What the audit looks for
 

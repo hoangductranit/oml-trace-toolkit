@@ -618,6 +618,87 @@ export function indexPortfolio(
   };
 }
 
+export interface RemovalResult {
+  removed: string[];
+  notFound: string[];
+  elementsRemoved: number;
+  findingsRemoved: number;
+  /** True when the portfolio held nothing else and was removed with them. */
+  portfolioRemoved: boolean;
+}
+
+/**
+ * Takes modules back out of the cache, with everything derived from them:
+ * elements, flow nodes, entities and their attributes, code fragments,
+ * extraction gaps, findings, search rows and the sync state that would otherwise
+ * make a later delta refresh think the module was still known.
+ *
+ * References from other modules to a removed one are deliberately left in place.
+ * The dependency is still real, and the graph shows it as unresolved, which is
+ * the truthful answer rather than a quietly tidier one.
+ */
+export function removeModules(db: Db, portfolioId: string, names: string[]): RemovalResult {
+  const present = db
+    .prepare("SELECT name FROM modules WHERE portfolio_id = ?")
+    .all(portfolioId) as { name: string }[];
+  const byLower = new Map(present.map((row) => [row.name.toLowerCase(), row.name]));
+
+  const removed: string[] = [];
+  const notFound: string[] = [];
+  for (const name of names) {
+    const match = byLower.get(name.trim().toLowerCase());
+    if (match) removed.push(match);
+    else notFound.push(name);
+  }
+
+  let elementsRemoved = 0;
+  let findingsRemoved = 0;
+  let portfolioRemoved = false;
+
+  const run = db.transaction(() => {
+    for (const name of removed) {
+      elementsRemoved += (
+        db
+          .prepare("SELECT COUNT(*) AS n FROM elements WHERE portfolio_id = ? AND module = ?")
+          .get(portfolioId, name) as { n: number }
+      ).n;
+      findingsRemoved += (
+        db
+          .prepare("SELECT COUNT(*) AS n FROM findings WHERE portfolio_id = ? AND module = ?")
+          .get(portfolioId, name) as { n: number }
+      ).n;
+
+      deleteModuleRows(db, portfolioId, name);
+      db.prepare("DELETE FROM sync_state WHERE portfolio_id = ? AND module_name = ?").run(
+        portfolioId,
+        name,
+      );
+    }
+
+    const left = (
+      db
+        .prepare("SELECT COUNT(*) AS n FROM modules WHERE portfolio_id = ?")
+        .get(portfolioId) as { n: number }
+    ).n;
+    if (left === 0) {
+      db.prepare("DELETE FROM findings WHERE portfolio_id = ?").run(portfolioId);
+      db.prepare("DELETE FROM sync_state WHERE portfolio_id = ?").run(portfolioId);
+      db.prepare("DELETE FROM search_fts WHERE portfolio_id = ?").run(portfolioId);
+      db.prepare("DELETE FROM portfolios WHERE id = ?").run(portfolioId);
+      portfolioRemoved = true;
+
+      const next = db.prepare("SELECT id FROM portfolios LIMIT 1").get() as
+        | { id: string }
+        | undefined;
+      if (next) setMeta(db, "active_portfolio", next.id);
+      else db.prepare("DELETE FROM hub_meta WHERE key = 'active_portfolio'").run();
+    }
+  });
+
+  run();
+  return { removed, notFound, elementsRemoved, findingsRemoved, portfolioRemoved };
+}
+
 export function writeFindings(db: Db, portfolioId: string, findings: Finding[]): void {
   const run = db.transaction(() => {
     db.prepare("DELETE FROM findings WHERE portfolio_id = ?").run(portfolioId);
