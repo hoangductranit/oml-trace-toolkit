@@ -38,10 +38,10 @@ describe("reading an encrypted module export", () => {
   });
 
   it("records what it could not read instead of inventing it", () => {
-    const [module] = parsed.modules;
-    expect(module.extractionGaps.length).toBeGreaterThan(0);
-    expect(module.extractionGaps[0].remedy).toBeTruthy();
-    expect(module.entities).toEqual([]);
+    const [shell] = parsed.modules;
+    expect(shell.extractionGaps.length).toBeGreaterThan(0);
+    expect(shell.extractionGaps[0].remedy).toBeTruthy();
+    expect(shell.entities).toEqual([]);
   });
 
   it("reports the platform version it found in the header", () => {
@@ -75,8 +75,8 @@ describe("the module naming conventions", () => {
 
 describe("normalising a module", () => {
   it("mirrors SQL and JavaScript written inside a flow into the searchable fragments", () => {
-    const module = demoPortfolio().modules.find((m) => m.name === "Claims_UI")!;
-    const normalised = withDerivedCodeFragments({ ...module, codeFragments: [] });
+    const source = demoPortfolio().modules.find((m) => m.name === "Claims_UI")!;
+    const normalised = withDerivedCodeFragments({ ...source, codeFragments: [] });
     const languages = new Set(normalised.codeFragments.map((fragment) => fragment.lang));
     expect(languages).toContain("javascript");
   });
