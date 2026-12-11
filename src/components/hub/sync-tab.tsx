@@ -110,6 +110,14 @@ interface AssetCatalog {
 }
 
 /** What a person chose to read, from where, and whether to follow references. */
+/** What a tenant's MCP catalog offers, and what the hub matched it to. */
+interface TenantCatalog {
+  host: string;
+  tools: { name: string; description?: string; parameters: string[]; usedFor?: string }[];
+  matched: Record<string, string>;
+  missing: string[];
+}
+
 interface SyncScope {
   include: string[];
   withDependencies: boolean;
@@ -747,6 +755,7 @@ function ScopePicker({
   const [catalog, setCatalog] = useState<AssetCatalog | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [filter, setFilter] = useState("");
+  const [catalogInfo, setCatalogInfo] = useState<TenantCatalog | undefined>();
   const [typed, setTyped] = useState("");
   const [withDependencies, setWithDependencies] = useState(true);
   const [listed, setListed] = useState(false);
@@ -981,7 +990,67 @@ function ScopePicker({
         >
           Sync everything
         </Button>
+        {profile.kind === "odc-mcp" ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy === `${profile.id}-catalog`}
+            onClick={() => {
+              if (catalogInfo) return setCatalogInfo(undefined);
+              void act(`${profile.id}-catalog`, async () => {
+                const answer = await postJson<TenantCatalog>("/api/hub/connections/catalog", {
+                  id: profile.id,
+                });
+                setCatalogInfo(answer);
+                return answer;
+              });
+            }}
+            title="Which of this tenant's lookups the hub matched, and which it found none for"
+          >
+            {catalogInfo ? "Hide what this tenant offers" : "What does this tenant offer?"}
+          </Button>
+        ) : null}
       </div>
+
+      {catalogInfo ? (
+        <div className="bg-background space-y-2 rounded-md border p-3 text-xs">
+          <p className="text-muted-foreground">
+            A module comes back thin when this tenant names its lookups differently from the ones the
+            hub asked for. This is what it offers, and what the hub matched each part to.
+          </p>
+          <ul className="space-y-1">
+            {Object.entries(catalogInfo.matched).map(([what, tool]) => (
+              <li key={what} className="flex gap-2">
+                <span className="w-20 shrink-0 font-medium">{what}</span>
+                <code className="text-muted-foreground">{tool}</code>
+              </li>
+            ))}
+            {catalogInfo.missing.map((what) => (
+              <li key={what} className="flex gap-2">
+                <span className="w-20 shrink-0 font-medium">{what}</span>
+                <span className="text-destructive">
+                  nothing in this catalog — left empty rather than guessed
+                </span>
+              </li>
+            ))}
+          </ul>
+          <details>
+            <summary className="cursor-pointer">
+              The whole catalog ({catalogInfo.tools.length} tools)
+            </summary>
+            <ul className="mt-2 space-y-1">
+              {catalogInfo.tools.map((tool) => (
+                <li key={tool.name}>
+                  <code>{tool.name}</code>
+                  {tool.parameters.length > 0 ? (
+                    <span className="text-muted-foreground"> takes {tool.parameters.join(", ")}</span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </details>
+        </div>
+      ) : null}
     </div>
   );
 }

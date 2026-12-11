@@ -44,8 +44,10 @@ import {
   connectorFor,
   forgetSecrets,
   loadProfiles,
+  describeCatalog,
   listAssets,
   listEnvironments,
+  secretReader,
   missingSecrets,
   normalizeHost,
   saveSecrets,
@@ -322,6 +324,46 @@ function cmdImport(args: Args): void {
   out(
     `Cache now holds ${portfolio.modules.length} module(s); ${analysis.findings.length} findings, ${result.aiTokensUsed} tokens.`,
   );
+}
+
+/**
+ * What a tenant's MCP catalog offers, and which lookup the hub matched to what.
+ *
+ * This is the first thing to run when a sync comes back thin: the tools are the
+ * server's to name, and a lookup the hub never found is a lookup it never
+ * called.
+ */
+async function cmdTools(args: Args): Promise<void> {
+  const profiles = loadProfiles();
+  const id = args.positional[0];
+  const profile = profiles.find((p) => p.id === id || p.label === id) ?? profiles[0];
+  if (!profile) fail("No connections yet.", "npm run hub -- connect --kind odc-mcp --host mytenant.outsystems.dev");
+  if (profile.kind !== "odc-mcp") {
+    fail(
+      `${profile.label} is a ${profile.kind} connection, which has no MCP catalog.`,
+      "This command is for the ODC browser sign-in connection.",
+    );
+  }
+
+  const catalog = await describeCatalog(profile, { secret: secretReader(profile.id) });
+  if (asJson(args.flags)) return out(JSON.stringify(catalog, null, 2));
+
+  out(`${catalog.tools.length} tool(s) on ${catalog.host}.`);
+  out();
+  out("What the hub matched:");
+  for (const [what, tool] of Object.entries(catalog.matched)) {
+    out(`  ${what.padEnd(12)} ${tool}`);
+  }
+  for (const what of catalog.missing) {
+    out(`  ${what.padEnd(12)} nothing in this catalog — left empty rather than guessed`);
+  }
+  out();
+  out("The catalog:");
+  for (const tool of catalog.tools) {
+    out(`  ${tool.name}${tool.usedFor ? `  ← ${tool.usedFor}` : ""}`);
+    if (tool.parameters.length > 0) out(`    takes: ${tool.parameters.join(", ")}`);
+    if (tool.description) out(`    ${tool.description}`);
+  }
 }
 
 async function cmdSync(args: Args): Promise<void> {
@@ -1083,6 +1125,8 @@ function cmdHelp(): void {
   out("    --only A,B [--no-deps]        read only these, plus what they reference");
   out("    --match substring             treat --only as prefixes, not exact names");
   out("    --env <name>                  which environment to read (see --list)");
+  out("  tools <connection>              what the tenant's MCP catalog offers, and");
+  out("                                  which lookup the hub matched to what");
   out("  remove <module>... | --imported  take modules and their findings back out");
   out("  clear --yes                     empty the whole cache, every portfolio of it");
   out("  export [--out file.json]        write the whole model out as a snapshot");
@@ -1114,6 +1158,9 @@ async function main(): Promise<void> {
         break;
       case "sync":
         await cmdSync(args);
+        break;
+      case "tools":
+        await cmdTools(args);
         break;
       case "connect":
         cmdConnect(args);

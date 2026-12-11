@@ -23,7 +23,7 @@ export * from "./oauth";
 export * from "./oauth-store";
 export * from "./mcp-client";
 export { odcConnector } from "./odc";
-export { odcMcpConnector } from "./odc-mcp";
+export { odcMcpConnector, describeCatalog } from "./odc-mcp";
 export { lifeTimeConnector, serviceCenterConnector, serviceStudioConnector } from "./o11";
 
 export const CONNECTORS: Connector[] = [
@@ -255,6 +255,11 @@ export async function syncProfile(
     }
     result.portfolio.modules = [...have.values()];
   }
+
+  // Each reference round re-reads the connection, so a fact about the tenant —
+  // a lookup it does not offer — would otherwise be repeated per round.
+  result.notes = [...new Set(result.notes)];
+  result.warnings = [...new Set(result.warnings)];
 
   upsertProfile({
     ...profile,

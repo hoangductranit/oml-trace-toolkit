@@ -21,7 +21,15 @@ import type {
 } from "../types";
 import { emptyModule, odcLayerFor } from "../parsers/module-shell";
 import { ODC_ASSET_LABEL, odcAssetKindFromType } from "../parsers/platform-detect";
-import { McpSession, pickTool, rowsOf, type McpTool } from "./mcp-client";
+import {
+  argsFor,
+  describeCall,
+  describeShape,
+  McpSession,
+  pickTool,
+  rowsOf,
+  type McpTool,
+} from "./mcp-client";
 import { accessTokenFor, markUsed, readSignIn } from "./oauth-store";
 
 /**
@@ -72,36 +80,125 @@ const LOOKUPS = {
 
 type LookupName = keyof typeof LOOKUPS;
 
-function resolveLookups(tools: McpTool[]): {
-  found: Partial<Record<LookupName, McpTool>>;
-  missing: LookupName[];
-} {
-  const found: Partial<Record<LookupName, McpTool>> = {};
-  const missing: LookupName[] = [];
-  for (const [key, wants] of Object.entries(LOOKUPS) as [LookupName, { name: RegExp; describes: RegExp }][]) {
-    const tool = pickTool(tools, wants);
-    if (tool) found[key] = tool;
-    else missing.push(key);
-  }
-  return { found, missing };
+/** The element types a generic lookup is asked for, one call each. */
+const ELEMENT_TYPES: Record<Exclude<LookupName, "apps" | "refs">, string> = {
+  entities: "entity",
+  screens: "screen",
+  actions: "action",
+  structures: "structure",
+  roles: "role",
+};
+
+/** One lookup to call: the tool, and the element type to ask it for. */
+interface Lookup {
+  tool: McpTool;
+  type?: string;
+  /** True when this came from a single generic lookup rather than a typed one. */
+  generic?: boolean;
 }
 
 /**
- * Calls a lookup for one app, trying the argument names the catalog uses.
+ * Resolves the catalog's lookups, falling back to a single generic one.
  *
- * The per-type lookups default to owned rows only when an app is named; the
- * inherited rows from OutSystemsUI and friends are asked for explicitly so the
- * dependency picture is not silently narrow.
+ * A tenant may expose one typed tool per element kind, or one lookup that takes
+ * the kind as an argument. Both are normal, so a missing typed tool is only
+ * really missing when there is no generic lookup either — which is what used to
+ * leave a module with no screens and no explanation.
+ */
+function resolveLookups(tools: McpTool[]): {
+  found: Partial<Record<LookupName, Lookup>>;
+  missing: LookupName[];
+  generic?: McpTool;
+} {
+  const found: Partial<Record<LookupName, Lookup>> = {};
+  const missing: LookupName[] = [];
+
+  const generic = pickTool(tools, {
+    name: /^context([_-](search|list|lookup|elements))?$/i,
+    describes: /elements of|typed.*lookups|entities, actions, screens/i,
+  });
+
+  for (const [key, wants] of Object.entries(LOOKUPS) as [LookupName, { name: RegExp; describes: RegExp }][]) {
+    const tool = pickTool(tools, wants);
+    if (tool) {
+      found[key] = { tool, type: ELEMENT_TYPES[key as keyof typeof ELEMENT_TYPES] };
+      continue;
+    }
+    const type = ELEMENT_TYPES[key as keyof typeof ELEMENT_TYPES];
+    if (generic && type) found[key] = { tool: generic, type, generic: true };
+    else missing.push(key);
+  }
+  return { found, missing, generic };
+}
+
+/** What stands in for a call that was never made. */
+const NO_LOOKUP = "no lookup in this catalog";
+
+/** A call that was made, what it answered, and in which shape. */
+export interface LookupTrace {
+  what: string;
+  call: string;
+  rows: number;
+  shape?: string;
+  error?: string;
+}
+
+/**
+ * Calls one lookup for one app and keeps a record of what came back.
+ *
+ * Arguments come from the tool's own schema rather than a guess, and when a
+ * call is refused or answers no rows, the call and the shape of the answer are
+ * kept so the sync can say why a module looks empty instead of presenting an
+ * empty module as a fact about the app.
  */
 async function lookupRows(
   session: McpSession,
-  tool: McpTool,
-  app: string | undefined,
+  lookup: Lookup,
+  what: string,
+  target: { app?: string; appKey?: string },
   keys: string[],
-): Promise<Record<string, unknown>[]> {
-  const args: Record<string, unknown> = app ? { app, owned_only: false } : {};
-  const result = await session.callTool(tool.name, args);
-  return rowsOf(result, keys);
+): Promise<{ rows: Record<string, unknown>[]; trace: LookupTrace }> {
+  const attempt = async (
+    args: Record<string, unknown>,
+  ): Promise<{ rows: Record<string, unknown>[]; trace: LookupTrace }> => {
+    const call = describeCall(lookup.tool.name, args);
+    try {
+      const result = await session.callTool(lookup.tool.name, args);
+      const rows = rowsOf(result, keys);
+      return {
+        rows,
+        trace: { what, call, rows: rows.length, shape: rows.length === 0 ? describeShape(result) : undefined },
+      };
+    } catch (error) {
+      return {
+        rows: [],
+        trace: { what, call, rows: 0, error: error instanceof Error ? error.message : String(error) },
+      };
+    }
+  };
+
+  const first = await attempt(
+    argsFor(lookup.tool, {
+      app: target.app,
+      appKey: target.appKey,
+      // A typed lookup already knows its element kind; only a generic one is
+      // told which kind to answer for.
+      type: lookup.generic ? lookup.type : undefined,
+      // The typed lookups default to owned rows when an app is named; the
+      // inherited rows name their producer, which is the reference graph.
+      ownedOnly: target.app ? false : undefined,
+      limit: 500,
+    }),
+  );
+  if (first.rows.length > 0 || !target.app) return first;
+
+  // A refusal is usually an argument the schema did not advertise, so the
+  // documented shape is worth one try before calling the app empty. It keeps
+  // the inherited rows, which are the reference graph.
+  const fallback: Record<string, unknown> = { app: target.app, owned_only: false };
+  if (lookup.generic && lookup.type) fallback.type = lookup.type;
+  const second = await attempt(fallback);
+  return second.rows.length > 0 ? second : first;
 }
 
 function actionKindFor(row: Record<string, unknown>): ActionKind {
@@ -176,14 +273,28 @@ async function openSession(
 async function openAndListApps(
   profile: ConnectionProfile,
   ctx: ConnectorContext,
-): Promise<{ session: McpSession; host: string; apps: AppRow[]; notes: string[]; warnings: string[]; found: Partial<Record<LookupName, McpTool>> }> {
+): Promise<{
+  session: McpSession;
+  host: string;
+  apps: AppRow[];
+  notes: string[];
+  warnings: string[];
+  found: Partial<Record<LookupName, Lookup>>;
+  tools: McpTool[];
+}> {
   const warnings: string[] = [];
   const { session, host, tools, notes } = await openSession(profile, ctx);
 
-  const { found, missing } = resolveLookups(tools);
+  const { found, missing, generic } = resolveLookups(tools);
   if (missing.length > 0) {
     warnings.push(
-      `This tenant's catalog has no lookup for: ${missing.join(", ")}. Those parts are left empty rather than guessed.`,
+      `This tenant's catalog has no lookup for: ${missing.join(", ")}. Those parts are left empty rather than guessed. ` +
+        `It offers: ${tools.map((t) => t.name).join(", ").slice(0, 400)}.`,
+    );
+  }
+  if (generic) {
+    notes.push(
+      `This tenant answers element lookups through one tool, ${generic.name}, asked once per element kind.`,
     );
   }
   if (!found.apps) {
@@ -194,10 +305,64 @@ async function openAndListApps(
   }
 
   ctx.onProgress?.("Listing applications…");
-  const apps = appRowsOf(
-    await lookupRows(session, found.apps, undefined, ["apps", "applications", "items", "results"]),
-  );
-  return { session, host, apps, notes, warnings, found };
+  const listing = await lookupRows(session, found.apps, "apps", {}, [
+    "apps",
+    "applications",
+    "items",
+    "results",
+  ]);
+  if (listing.trace.error) {
+    throw new ConnectorError(
+      `This tenant refused ${listing.trace.call}: ${listing.trace.error}`,
+      "Sign in again if the token was refused. Otherwise the tool's parameters differ from the ones the hub sent; run `npm run hub -- tools <connection>` to see the catalog.",
+    );
+  }
+  const apps = appRowsOf(listing.rows);
+  return { session, host, apps, notes, warnings, found, tools };
+}
+
+/**
+ * The tenant's tool catalog, with the parameters each lookup declares.
+ *
+ * When a sync comes back thin, this is the answer: it shows which lookups this
+ * tenant offers, which the hub matched to what it wanted, and what each one
+ * takes. Nothing is read from the apps themselves.
+ */
+export async function describeCatalog(
+  profile: ConnectionProfile,
+  ctx: ConnectorContext,
+): Promise<{
+  host: string;
+  tools: { name: string; description?: string; parameters: string[]; usedFor?: string }[];
+  matched: Record<string, string>;
+  missing: string[];
+}> {
+  const { session, host, tools, notes } = await openSession(profile, ctx);
+  void session;
+  void notes;
+  const { found, missing } = resolveLookups(tools);
+
+  const usedFor = new Map<string, string[]>();
+  const matched: Record<string, string> = {};
+  for (const [what, lookup] of Object.entries(found) as [LookupName, Lookup][]) {
+    matched[what] = lookup.generic ? `${lookup.tool.name} (type=${lookup.type})` : lookup.tool.name;
+    usedFor.set(lookup.tool.name, [...(usedFor.get(lookup.tool.name) ?? []), what]);
+  }
+
+  return {
+    host,
+    tools: tools.map((tool) => {
+      const schema = tool.inputSchema as { properties?: Record<string, unknown> } | undefined;
+      return {
+        name: tool.name,
+        description: tool.description?.split("\n")[0]?.slice(0, 160),
+        parameters: Object.keys(schema?.properties ?? {}),
+        usedFor: usedFor.get(tool.name)?.join(", "),
+      };
+    }),
+    matched,
+    missing,
+  };
 }
 
 export const odcMcpConnector: Connector = {
@@ -238,7 +403,12 @@ export const odcMcpConnector: Connector = {
     });
     const portfolios = new Map<string, string>();
     if (portfolioTool) {
-      for (const row of await lookupRows(session, portfolioTool, undefined, ["portfolios", "items", "results"])) {
+      const listed = await lookupRows(session, { tool: portfolioTool }, "portfolios", {}, [
+        "portfolios",
+        "items",
+        "results",
+      ]);
+      for (const row of listed.rows) {
         const key = pickStr(row, "key", "Key");
         const name = pickStr(row, "name", "Name");
         if (key && name) portfolios.set(key, name);
@@ -246,7 +416,13 @@ export const odcMcpConnector: Connector = {
     }
 
     const saved = (profile.environment ?? "").toLowerCase();
-    return (await lookupRows(session, envTool, undefined, ["environments", "envs", "items", "results"])).map(
+    const environments = await lookupRows(session, { tool: envTool }, "environments", {}, [
+      "environments",
+      "envs",
+      "items",
+      "results",
+    ]);
+    return environments.rows.map(
       (row) => {
         const name = pickStr(row, "name", "Name") ?? "Unnamed";
         const key = pickStr(row, "key", "Key", "envKey") ?? name;
@@ -310,14 +486,46 @@ export const odcMcpConnector: Connector = {
       });
 
       try {
-        const [entityRows, screenRows, actionRows, structureRows, roleRows, refRows] = await Promise.all([
-          found.entities ? lookupRows(session, found.entities, app.name, ["entities", "items", "results"]) : [],
-          found.screens ? lookupRows(session, found.screens, app.name, ["screens", "items", "results"]) : [],
-          found.actions ? lookupRows(session, found.actions, app.name, ["actions", "items", "results"]) : [],
-          found.structures ? lookupRows(session, found.structures, app.name, ["structures", "items", "results"]) : [],
-          found.roles ? lookupRows(session, found.roles, app.name, ["roles", "items", "results"]) : [],
-          found.refs ? lookupRows(session, found.refs, app.name, ["references", "refs", "items", "results"]) : [],
+        const target = { app: app.name, appKey: app.key || undefined };
+        const ask = async (name: LookupName, what: string, keys: string[]) =>
+          found[name]
+            ? lookupRows(session, found[name]!, what, target, keys)
+            : {
+                rows: [] as Record<string, unknown>[],
+                trace: { what, call: NO_LOOKUP, rows: 0 } as LookupTrace,
+              };
+
+        const [entities_, screens_, actions_, structures_, roles_, refs_] = await Promise.all([
+          ask("entities", "entities", ["entities", "items", "results"]),
+          ask("screens", "screens", ["screens", "items", "results"]),
+          ask("actions", "actions", ["actions", "items", "results"]),
+          ask("structures", "structures", ["structures", "items", "results"]),
+          ask("roles", "roles", ["roles", "items", "results"]),
+          ask("refs", "references", ["references", "refs", "items", "results"]),
         ]);
+        const traces = [entities_, screens_, actions_, structures_, roles_, refs_].map((r) => r.trace);
+        const entityRows = entities_.rows;
+        const screenRows = screens_.rows;
+        const actionRows = actions_.rows;
+        const structureRows = structures_.rows;
+        const roleRows = roles_.rows;
+        const refRows = refs_.rows;
+
+        // An empty module is a claim about the app, so it only gets made with
+        // the call that produced it attached.
+        for (const trace of traces) {
+          if (trace.rows > 0) continue;
+          if (trace.error) {
+            warnings.push(`${app.name}: ${trace.what} — ${trace.call} was refused: ${trace.error}`);
+          } else if (trace.call === NO_LOOKUP) {
+            warnings.push(`${app.name}: no ${trace.what} read — this tenant's catalog offers no lookup for them.`);
+          } else {
+            warnings.push(
+              `${app.name}: no ${trace.what}. ${trace.call}` +
+                `${trace.shape ? ` answered ${trace.shape}` : " answered no rows"}.`,
+            );
+          }
+        }
 
         const owned = (row: Record<string, unknown>) => pickBool(row, "isReferenced", "IsReferenced") !== true;
 
@@ -406,10 +614,27 @@ export const odcMcpConnector: Connector = {
           producers.set(producer, set);
         }
         for (const row of refRows) {
+          // A refs answer can be a report about itself rather than a reference:
+          // the platform says so when an app is not indexed yet.
+          const unavailable = pickStr(row, "fallbackReason", "FallbackReason", "reason");
+          if (unavailable) {
+            warnings.push(
+              `${app.name}: this tenant cannot list references yet (${unavailable}), so its libraries and the apps it uses are not followed.`,
+            );
+            continue;
+          }
           const producer = pickStr(row, "name", "Name", "producerAssetName", "assetName");
           if (producer && producer !== app.name && !producers.has(producer)) {
             producers.set(producer, new Set());
           }
+        }
+        if (producers.size === 0 && (refs_.trace.error || refs_.trace.call === NO_LOOKUP)) {
+          warnings.push(
+            `${app.name}: nothing could say what it references, so no library or related app was pulled in with it. ` +
+              (refs_.trace.error
+                ? `${refs_.trace.call} was refused: ${refs_.trace.error}`
+                : "This tenant's catalog has no references lookup, and no inherited element named its producer."),
+          );
         }
         const dependencies: ModuleDependency[] = [...producers.entries()].map(([module, elements]) => ({
           module,

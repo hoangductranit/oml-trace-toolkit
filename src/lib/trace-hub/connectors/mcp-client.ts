@@ -204,17 +204,120 @@ export function pickTool(tools: McpTool[], wants: { name?: RegExp; describes?: R
   return undefined;
 }
 
-/** Rows out of a tool result, whatever envelope the tool wrapped them in. */
+const objectsIn = (value: unknown[]): Record<string, unknown>[] =>
+  value.filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null);
+
+/** Looks like an element row rather than an envelope that wrapped them. */
+const rowLike = (record: Record<string, unknown>): boolean =>
+  ["name", "Name", "assetName", "displayName", "key", "Key"].some((field) => field in record);
+
+/**
+ * Rows out of a tool result, whatever envelope the tool wrapped them in.
+ *
+ * The named keys come first because they are the documented shape. Where a
+ * tenant nests them — under `data`, or beside a paging block — the first array
+ * of objects anywhere in the first few levels is the rows; an envelope with no
+ * array in it is zero rows, not one row, because counting an envelope as an
+ * element is how a screen called "Unnamed" ends up in the cache.
+ */
 export function rowsOf(result: unknown, keys: string[]): Record<string, unknown>[] {
-  if (Array.isArray(result)) return result.filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null);
+  if (Array.isArray(result)) return objectsIn(result);
   if (!result || typeof result !== "object") return [];
   const record = result as Record<string, unknown>;
   for (const key of keys) {
     const value = record[key];
+    if (Array.isArray(value)) return objectsIn(value);
+  }
+
+  const seen = new Set<unknown>();
+  const search = (value: unknown, depth: number): Record<string, unknown>[] | undefined => {
+    if (depth > 3 || !value || typeof value !== "object" || seen.has(value)) return undefined;
+    seen.add(value);
     if (Array.isArray(value)) {
-      return value.filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null);
+      const rows = objectsIn(value);
+      return rows.length > 0 ? rows : undefined;
+    }
+    for (const nested of Object.values(value as Record<string, unknown>)) {
+      const found = search(nested, depth + 1);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  const nested = search(record, 0);
+  if (nested) return nested;
+
+  return rowLike(record) ? [record] : [];
+}
+
+/** What a result looked like, for a diagnostic the reader can act on. */
+export function describeShape(result: unknown): string {
+  if (result === undefined || result === null) return "nothing";
+  if (Array.isArray(result)) return `an empty array`;
+  if (typeof result !== "object") return `${typeof result} (${String(result).slice(0, 60)})`;
+  const keys = Object.keys(result as Record<string, unknown>);
+  if (keys.length === 0) return "an empty object";
+  return `an object with keys ${keys.slice(0, 8).join(", ")}`;
+}
+
+/**
+ * Builds a call's arguments from the tool's own schema.
+ *
+ * Tool names and parameters are the server's to choose, so guessing `app` and
+ * hoping is what leaves a sync empty: one tenant wants `app`, another
+ * `app_key`, another a single lookup with an `element_type`. Only parameters
+ * the schema declares are sent, and a value is only offered where the schema
+ * has somewhere to put it.
+ */
+export function argsFor(
+  tool: McpTool,
+  wanted: { app?: string; appKey?: string; type?: string; ownedOnly?: boolean; limit?: number },
+): Record<string, unknown> {
+  const schema = tool.inputSchema as
+    | { properties?: Record<string, { type?: string; enum?: unknown[]; description?: string }> }
+    | undefined;
+  const properties = schema?.properties;
+
+  // No schema to read: send the documented shape and let the server judge it.
+  if (!properties || Object.keys(properties).length === 0) {
+    const args: Record<string, unknown> = {};
+    if (wanted.app) args.app = wanted.app;
+    if (wanted.ownedOnly !== undefined) args.owned_only = wanted.ownedOnly;
+    if (wanted.type) args.type = wanted.type;
+    return args;
+  }
+
+  const args: Record<string, unknown> = {};
+  const has = (name: string) => Object.prototype.hasOwnProperty.call(properties, name);
+  const put = (names: string[], value: unknown) => {
+    const name = names.find(has);
+    if (name !== undefined && value !== undefined) args[name] = value;
+  };
+
+  if (wanted.appKey) put(["app_key", "appKey", "asset_key", "assetKey"], wanted.appKey);
+  if (wanted.app) put(["app", "application", "app_name", "appName", "asset", "asset_name"], wanted.app);
+  if (wanted.ownedOnly !== undefined) put(["owned_only", "ownedOnly", "include_referenced"], wanted.ownedOnly);
+  if (wanted.limit !== undefined) put(["limit", "page_size", "pageSize", "top"], wanted.limit);
+
+  if (wanted.type) {
+    const name = ["type", "element_type", "elementType", "kind", "element", "entity_type"].find(has);
+    if (name) {
+      const options = properties[name]?.enum;
+      const match = Array.isArray(options)
+        ? options.find(
+            (option) =>
+              typeof option === "string" && option.toLowerCase().startsWith(wanted.type!.toLowerCase().slice(0, 5)),
+          )
+        : undefined;
+      args[name] = match ?? wanted.type;
     }
   }
-  // Some tools answer with a single object; one row is still a row.
-  return Object.keys(record).length > 0 ? [record] : [];
+  return args;
+}
+
+/** The call as it was made, for a note the reader can compare with the tenant. */
+export function describeCall(name: string, args: Record<string, unknown>): string {
+  const shown = Object.entries(args)
+    .map(([key, value]) => `${key}=${typeof value === "string" ? value : JSON.stringify(value)}`)
+    .join(", ");
+  return `${name}(${shown})`;
 }

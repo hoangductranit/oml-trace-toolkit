@@ -125,6 +125,29 @@ rather than left to look like a mistake in your code.
 Service Center is the exception: its endpoint can only be asked for a module by name, so it has no
 listing to show and the picker asks you to type the names instead.
 
+### When a sync comes back thin
+
+An ODC app that syncs with no screens, no entities and no libraries is almost never an app with
+nothing in it. The tenant's MCP endpoint names its own tools, and the hub can only call the ones it
+recognises: one tenant exposes a typed lookup per element kind, another a single lookup that takes
+the kind as an argument, and the parameters differ too — `app` here, `app_key` there.
+
+So the hub reads each tool's own schema and sends only the parameters that tool declares, falls back
+to a single generic lookup when there is no typed one, and when a part still comes back empty it
+names the call that produced it: `KidStart: no screens. context_screens(app=KidStart, owned_only=false)
+answered an object with keys data, paging`. An empty module is a claim about your app, and it only
+gets made with the evidence attached.
+
+To see the whole picture before syncing, ask the connection what it offers:
+
+```bash
+npm run hub -- tools <connection>          # the catalog, and what the hub matched to what
+```
+
+The picker has the same view behind **What does this tenant offer?**. Libraries and related apps are
+followed from what each app reports referencing, so a tenant with no references lookup, or one that
+has not indexed the app yet, says so rather than quietly syncing one app alone.
+
 ### Which environment it reads from
 
 The same app is a different thing in Development and in Production, so the picker asks which
@@ -385,7 +408,7 @@ plane, and costs nothing.
 ```bash
 npm run typecheck
 npm run lint
-npm test          # 165 tests: parsers, container probe, sync scope and environment, cache, graph, audit, investigator, sign-in, CLI
+npm test          # 176 tests: parsers, container probe, tenant lookups, sync scope and environment, cache, graph, audit, investigator, sign-in, CLI
 npm run build
 ```
 
