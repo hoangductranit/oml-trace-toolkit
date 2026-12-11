@@ -58,7 +58,12 @@ export function parseRpcBody(contentType: string, body: string): JsonRpcResponse
 
 export interface McpSessionOptions {
   endpoint: string;
-  token: string;
+  /**
+   * Bearer token for a tenant that authenticates the transport. Left out for a
+   * server that authorizes per call instead, as Service Studio does with its
+   * own session token.
+   */
+  token?: string;
   fetchImpl?: FetchLike;
   timeoutMs?: number;
   onProgress?: (message: string) => void;
@@ -78,9 +83,9 @@ export class McpSession {
     const headers: Record<string, string> = {
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
-      authorization: `Bearer ${this.options.token}`,
       "mcp-protocol-version": PROTOCOL_VERSION,
     };
+    if (this.options.token) headers.authorization = `Bearer ${this.options.token}`;
     if (this.sessionId) headers["mcp-session-id"] = this.sessionId;
     return headers;
   }

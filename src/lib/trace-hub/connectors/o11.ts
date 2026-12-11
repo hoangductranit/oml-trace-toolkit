@@ -13,240 +13,26 @@ import {
 } from "./types";
 import type { OmlModule } from "../types";
 import { parseFile } from "../parsers";
-import { emptyModule, inferKindFromName, inferLayerFromName } from "../parsers/module-shell";
-import { MODULE_KIND_LABEL } from "../parsers/platform-detect";
-import { buildModuleFromFragments } from "../parsers/oml-fragments";
 
 /**
- * The three ways into an OutSystems 11 environment, in order of how much they
- * can read.
+ * The two environment-wide ways into an OutSystems 11 infrastructure.
  *
- * 1. Service Studio's in-process MCP server. The developer opens the modules and
- *    the hub reads the live model, which is the only path that gives node-level
- *    logic without guessing. It is local, so there is no credential at all.
- * 2. LifeTime's source-code endpoint. One token, one ZIP per application, and
+ * The deepest read is neither of them: it is Service Studio's in-process MCP
+ * server, which reads the live model of the module open in front of you and
+ * lives in `service-studio.ts`. These two are what a server can offer without
+ * anybody having Studio open.
+ *
+ * 1. LifeTime's source-code endpoint. One token, one ZIP per application, and
  *    the generated C#, JavaScript and CSS inside it. The flows are not in it,
  *    but the embedded code is, which is what the CSS, JavaScript and SQL rules
  *    need.
- * 3. Service Center's module binary. Gives the `.oml` itself, which the hub can
+ * 2. Service Center's module binary. Gives the `.oml` itself, which the hub can
  *    only read as far as the container allows (see the `.oml` reader).
  *
- * All three write the same canonical model, so an audit does not care which one
- * filled the cache — only the extraction gaps differ, and those are reported.
+ * Every path writes the same canonical model, so an audit does not care which
+ * one filled the cache — only the extraction gaps differ, and those are
+ * reported.
  */
-
-/* --------------------------------------------------- Service Studio (MCP) ---- */
-
-interface McpResponse {
-  result?: { content?: { type: string; text?: string }[]; structuredContent?: unknown };
-  error?: { code: number; message: string };
-}
-
-async function mcpCall(url: string, name: string, args: Record<string, unknown>): Promise<unknown> {
-  const body = {
-    jsonrpc: "2.0",
-    id: Math.floor(Math.random() * 1e6),
-    method: "tools/call",
-    params: { name, arguments: args },
-  };
-  const response = await httpJson<McpResponse>(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify(body),
-    timeoutMs: 60_000,
-  });
-  if (response.error) {
-    throw new ConnectorError(`Service Studio refused ${name}: ${response.error.message}`);
-  }
-  if (response.result?.structuredContent !== undefined) return response.result.structuredContent;
-
-  const text = response.result?.content?.find((c) => c.type === "text")?.text;
-  if (!text) return undefined;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
-
-export const serviceStudioConnector: Connector = {
-  kind: "o11-service-studio",
-  label: "O11 Service Studio (in-process MCP server)",
-  depth:
-    "The deepest read available: the live model of every module open in Service Studio, including action flows, nodes, queries and embedded code.",
-  requiredSecrets: [],
-  credentialHelp: {
-    summary:
-      "No credential at all. Service Studio is already signed in to your environment, and its MCP server runs on your own machine, so the hub reads the modules you have open.",
-    steps: [
-      "Open the modules you want read in Service Studio 11.",
-      "Turn on the MCP server under Tools, then MCP Server, and note the port it reports.",
-      "Add that address here, for example http://127.0.0.1:41820/mcp, and sync.",
-    ],
-  },
-
-  async listAssets(profile: ConnectionProfile, ctx: ConnectorContext): Promise<AssetCatalog> {
-    const names = await openModuleNames(profile, ctx);
-    return {
-      assets: names.map((name) => ({
-        key: `o11:${name}`,
-        name,
-        platform: "O11" as const,
-        kind: MODULE_KIND_LABEL[inferKindFromName(name)],
-        description: `${inferLayerFromName(name)} layer, by its name`,
-      })),
-      notes: [`Service Studio has ${names.length} module(s) open.`],
-      warnings: [],
-    };
-  },
-
-  async fetchPortfolio(profile: ConnectionProfile, ctx: ConnectorContext): Promise<ConnectorResult> {
-    const notes: string[] = [];
-    const warnings: string[] = [];
-    const url = profile.mcpUrl ?? "http://127.0.0.1:41820/mcp";
-
-    ctx.onProgress?.(`Asking Service Studio at ${url} which modules are open…`);
-    const names = await openModuleNames(profile, ctx);
-    notes.push(`Service Studio has ${names.length} module(s) open: ${names.join(", ")}.`);
-
-    const wanted = ctx.include ?? profile.include;
-    const inScope = names.filter((n) => matchesInclude(n, wanted, ctx.includeMatch ?? profile.includeMatch));
-    if (wanted && wanted.length > 0) {
-      notes.push(`${inScope.length} of them are in scope: ${inScope.join(", ") || "none"}.`);
-    }
-
-    const modules: OmlModule[] = [];
-    for (const name of inScope) {
-      ctx.onProgress?.(`Reading ${name} from Service Studio…`);
-      const shell = emptyModule({
-        key: `o11:${name}`,
-        name,
-        platform: "O11",
-        kind: inferKindFromName(name),
-        layer: inferLayerFromName(name),
-        sourceKind: "o11-service-studio-mcp",
-      });
-
-      const fragments: { name: string; xml: string }[] = [];
-      for (const [tool, args] of [
-        ["getDataModel", { module: name }],
-        ["getDataExposure", { module: name }],
-      ] as const) {
-        try {
-          const answer = await mcpCall(url, tool, args as Record<string, unknown>);
-          if (typeof answer === "string" && answer.includes("<")) {
-            fragments.push({ name: `${tool}.xml`, xml: answer });
-          } else if (answer && typeof answer === "object") {
-            notes.push(`${name}: ${tool} answered with a structured payload.`);
-            Object.assign(shell, mergeStructured(shell, answer));
-          }
-        } catch (error) {
-          warnings.push(`${name}: ${tool} failed (${(error as Error).message}).`);
-        }
-      }
-
-      try {
-        const messages = await mcpCall(url, "getValidationMessages", { module: name });
-        const list = Array.isArray(messages) ? messages : [];
-        if (list.length > 0) {
-          notes.push(`${name}: Service Studio reports ${list.length} validation message(s).`);
-        }
-      } catch {
-        /* optional */
-      }
-
-      const built = fragments.length > 0 ? buildModuleFromFragments(shell, fragments) : shell;
-      if (fragments.length === 0 && built.actions.length === 0 && built.entities.length === 0) {
-        built.extractionGaps = [
-          {
-            area: "module model",
-            reason:
-              "Service Studio answered, but its reply for this module did not carry a model this version of the hub can read",
-            remedy:
-              "Check that the module is fully loaded in Service Studio, or export it and import the file into the hub instead.",
-          },
-        ];
-      }
-      modules.push(built);
-    }
-
-    return { portfolio: emptyPortfolio(profile, modules), notes, warnings };
-  },
-};
-
-/**
- * Which modules Service Studio has open. This is the whole scope of this
- * connector: it reads what the person is looking at, nothing else.
- */
-async function openModuleNames(
-  profile: ConnectionProfile,
-  ctx: ConnectorContext,
-): Promise<string[]> {
-  const url = profile.mcpUrl ?? "http://127.0.0.1:41820/mcp";
-  let open: unknown;
-  try {
-    open = await mcpCall(url, "listOpenModules", {});
-  } catch {
-    throw new ConnectorError(
-      `Service Studio did not answer on ${url}.`,
-      "Open Service Studio, start its MCP server (Tools, then the MCP server entry), and confirm the port in the hub's connection settings. Nothing else is needed: the connection is local, so there is no token.",
-    );
-  }
-
-  const names = extractModuleNames(open);
-  if (names.length === 0) {
-    throw new ConnectorError(
-      "Service Studio answered but reported no open modules.",
-      "Open the modules you want to audit in Service Studio and run the sync again.",
-    );
-  }
-  ctx.onProgress?.(`Service Studio has ${names.length} module(s) open.`);
-  return names;
-}
-
-function extractModuleNames(answer: unknown): string[] {
-  if (Array.isArray(answer)) {
-    return answer
-      .map((item) =>
-        typeof item === "string"
-          ? item
-          : typeof item === "object" && item
-            ? ((item as Record<string, unknown>).name as string) ??
-              ((item as Record<string, unknown>).moduleName as string)
-            : undefined,
-      )
-      .filter((n): n is string => Boolean(n));
-  }
-  if (answer && typeof answer === "object") {
-    const record = answer as Record<string, unknown>;
-    for (const key of ["modules", "openModules", "items"]) {
-      if (Array.isArray(record[key])) return extractModuleNames(record[key]);
-    }
-  }
-  if (typeof answer === "string") {
-    return answer
-      .split(/[\n,]/)
-      .map((s) => s.trim())
-      .filter((s) => /^[A-Za-z][\w.]*$/.test(s));
-  }
-  return [];
-}
-
-/** Copies whatever a structured MCP answer carried that maps onto the model. */
-function mergeStructured(base: OmlModule, answer: object): Partial<OmlModule> {
-  const record = answer as Record<string, unknown>;
-  const out: Partial<OmlModule> = {};
-  if (Array.isArray(record.entities)) out.entities = record.entities as OmlModule["entities"];
-  if (Array.isArray(record.structures)) out.structures = record.structures as OmlModule["structures"];
-  if (Array.isArray(record.screens)) out.screens = record.screens as OmlModule["screens"];
-  if (Array.isArray(record.actions)) out.actions = record.actions as OmlModule["actions"];
-  if (Array.isArray(record.roles)) out.roles = record.roles as OmlModule["roles"];
-  if (Array.isArray(record.restEndpoints)) {
-    out.restEndpoints = record.restEndpoints as OmlModule["restEndpoints"];
-  }
-  if (typeof record.description === "string") out.description = record.description;
-  return { ...out, key: base.key };
-}
 
 /* -------------------------------------------------------------- LifeTime ---- */
 

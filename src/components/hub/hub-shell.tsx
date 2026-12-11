@@ -93,7 +93,11 @@ export function HubShell() {
           <h1 className="text-2xl font-semibold tracking-tight">OML Trace Hub</h1>
           <p className="text-muted-foreground text-sm">
             {overview?.portfolio
-              ? `${overview.portfolio.name} · ${num(overview.counts?.modules)} modules read, ${num(overview.counts?.findings)} findings, 0 AI tokens`
+              ? `${overview.portfolio.name} · ${num(overview.counts?.modules)} ${
+                  overview.counts?.modules === 1 ? "module" : "modules"
+                } read, ${num(overview.counts?.findings)} ${
+                  overview.counts?.findings === 1 ? "finding" : "findings"
+                }, 0 AI tokens`
               : "Reading the local cache…"}
           </p>
         </div>

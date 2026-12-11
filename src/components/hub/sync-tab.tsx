@@ -862,7 +862,9 @@ function ScopePicker({
           <p className="text-muted-foreground text-xs">
             {catalog?.scoped
               ? "Each environment holds its own revisions, so this is what the sync reads and what the cache records."
-              : "This tenant's indexes describe the model, not one deployment, so the same elements come back whichever environment you have in mind. Choosing here would narrow nothing, so the hub does not pretend it does."}
+              : profile.kind === "o11-service-studio"
+                ? "Service Studio reads the module open in front of you, which is whatever you have been editing — not a deployment. Choosing here would narrow nothing, so the hub does not pretend it does."
+                : "This tenant's indexes describe the model, not one deployment, so the same elements come back whichever environment you have in mind. Choosing here would narrow nothing, so the hub does not pretend it does."}
           </p>
         </div>
       ) : null}
@@ -998,7 +1000,7 @@ function ScopePicker({
         >
           Sync everything
         </Button>
-        {profile.kind === "odc-mcp" ? (
+        {profile.kind === "odc-mcp" || profile.kind === "o11-service-studio" ? (
           <Button
             size="sm"
             variant="ghost"
@@ -1013,9 +1015,17 @@ function ScopePicker({
                 return answer;
               });
             }}
-            title="Which of this tenant's lookups the hub matched, and which it found none for"
+            title={
+              profile.kind === "odc-mcp"
+                ? "Which of this tenant's lookups the hub matched, and which it found none for"
+                : "Which reads this Service Studio version offers, and what it has open"
+            }
           >
-            {catalogInfo ? "Hide what this tenant offers" : "What does this tenant offer?"}
+            {catalogInfo
+              ? "Hide what this connection offers"
+              : profile.kind === "odc-mcp"
+                ? "What does this tenant offer?"
+                : "What does this Studio offer?"}
           </Button>
         ) : null}
       </div>
@@ -1023,14 +1033,19 @@ function ScopePicker({
       {catalogInfo ? (
         <div className="bg-background space-y-2 rounded-md border p-3 text-xs">
           <p className="text-muted-foreground">
-            A module comes back thin when this tenant names its lookups differently from the ones the
-            hub asked for. This is what it offers, and what the hub matched each part to.
+            {profile.kind === "odc-mcp"
+              ? "A module comes back thin when this tenant names its lookups differently from the ones the hub asked for. This is what it offers, and what the hub matched each part to."
+              : "Which reads exist depends on the Service Studio version, and the hub calls only the ones it finds. These are the modules it has open, and the reads this build offers."}
           </p>
           <ul className="space-y-1">
             {Object.entries(catalogInfo.matched).map(([what, tool]) => (
               <li key={what} className="flex gap-2">
                 <span className="w-20 shrink-0 font-medium">{what}</span>
-                <code className="text-muted-foreground">{tool}</code>
+                {profile.kind === "odc-mcp" ? (
+                  <code className="text-muted-foreground">{tool}</code>
+                ) : (
+                  <span className="text-muted-foreground">{tool}</span>
+                )}
               </li>
             ))}
             {catalogInfo.missing.map((what) => (

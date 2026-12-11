@@ -148,6 +148,37 @@ The picker has the same view behind **What does this tenant offer?**. Libraries 
 followed from what each app reports referencing, so a tenant with no references lookup, or one that
 has not indexed the app yet, says so rather than quietly syncing one app alone.
 
+### Reading the module you have open in Service Studio (OutSystems 11)
+
+This is the deepest read an OutSystems 11 module has, and the only one that needs no credential at
+all. Studio holds the live model of what you are editing and will answer questions about it over an
+MCP server it runs in-process, on your own machine:
+
+```bash
+npm run hub -- connect --kind o11-service-studio --host 41820 --label "Service Studio"
+npm run hub -- tools service-studio                 # the reads it offers, and what it has open
+npm run hub -- sync service-studio --only TestMobile_CS
+```
+
+Three things have to be true, and the hub says which one is missing rather than reporting an empty
+module. **Studio's MCP server does not start on its own** — you start it, and it listens on 41820,
+walking forward when that port is busy, which is why the connection takes a port or an address.
+**Studio asks you to approve the hub** the first time, naming it; that approval is what mints the
+session token, and the hub keeps the token owner-only in `.oml-hub/studio-tokens.json` so a second
+command does not put the dialog up again. And **the hub runs on the machine Studio runs on**, since
+the server is bound to loopback.
+
+What comes back is the module's entities with their attributes, structures, its own actions with
+their signatures, screens and blocks, roles, settings, references — and the JavaScript and
+stylesheets it carries, which is what makes the JavaScript and CSS rules run on an O11 module at all:
+the `.oml` is encrypted, so no file import can reach them. Action **flow nodes** are the one thing
+this catalog does not answer with as structure, and every module read this way records that as a gap,
+so the rules that need a node say nothing rather than guessing.
+
+Which reads exist depends on the Studio build, so the hub reads its catalog first and calls only what
+is there; `hub tools` and **What does this Studio offer?** in the picker show both the catalog and the
+tabs it has open, and a read this build does not have is reported by name.
+
 ### Reading the app you have open in ODC Studio
 
 When ODC Studio is open in front of you, the tenant is not the only copy of that app: Studio keeps
@@ -159,6 +190,12 @@ npm run hub -- connect --kind odc-studio --label "ODC Studio"
 npm run hub -- sync odc-studio --list            # what Studio has open, and what you exported
 npm run hub -- sync odc-studio --only KidStart
 ```
+
+**Check which Studio you have open first.** The two look alike and read completely differently. If
+its tabs are modules inside an application (`TestMobile_CS (TestMobile)`), the status bar says
+*1-Click Publish* and *TrueChange*, or `Integrations` holds SOAP and SAP, that is Service Studio for
+OutSystems 11 — use the connector above, not this one. ODC Studio has apps rather than modules, and
+no module-in-application tab.
 
 This is not an MCP connection. ODC Studio, unlike OutSystems 11's Service Studio, runs no local MCP
 server, so there is nothing to talk to and no port to open — what exists is the file. Studio's
@@ -207,7 +244,7 @@ your word, in those words, and nothing is inferred when you leave it empty.
 | --- | --- | --- |
 | `odc-mcp` | Apps, entities with attributes, screens, actions with signatures, structures, roles and references, from an ODC tenant's own read-only indexes | Nothing. You sign in through your browser |
 | `odc-studio` | The app ODC Studio has open on this machine, unpublished edits included, from Studio's own AutoSave copy or an `.oml` you exported | Nothing, and no network. ODC Studio on the machine the hub runs on |
-| `o11-service-studio` | The deepest read available for O11: the module open in Service Studio, through its in-process MCP server | Service Studio running locally with its MCP server started. No token |
+| `o11-service-studio` | The deepest read available for O11: the module open in Service Studio — entities, actions, screens, roles, references, and its JavaScript and CSS — through its in-process MCP server | Service Studio on the machine the hub runs on, with its MCP server started and the hub approved. No token |
 | `o11-lifetime` | Applications, environments, versions and module source for a whole O11 infrastructure | `LIFETIME_TOKEN` (a LifeTime service account token with Download Source Code) |
 | `o11-service-center` | Module binaries from one O11 environment | `SERVICE_CENTER_USER`, `SERVICE_CENTER_PASSWORD` |
 | `odc` | Deployed assets and their source from an ODC tenant, through the Portfolio and Asset Repository APIs | `ODC_CLIENT_ID`, `ODC_CLIENT_SECRET` (an API client with Asset management permission) |
@@ -438,7 +475,7 @@ plane, and costs nothing.
 ```bash
 npm run typecheck
 npm run lint
-npm test          # 186 tests: parsers, container probe, tenant lookups, ODC Studio reads, sync scope and environment, cache, graph, audit, investigator, sign-in, CLI
+npm test          # 198 tests: parsers, container probe, tenant lookups, Service Studio and ODC Studio reads, sync scope and environment, cache, graph, audit, investigator, sign-in, CLI
 npm run build
 ```
 

@@ -9,6 +9,7 @@ import {
   removeProfile,
   saveSecrets,
   secretSources,
+  studioUrlFrom,
   upsertProfile,
   vaultLocation,
 } from "@/lib/trace-hub/connectors";
@@ -85,12 +86,7 @@ export async function POST(request: Request) {
     // Service Studio is addressed by its MCP endpoint, so a host typed into that
     // connector is turned into the endpoint rather than used as an API host.
     const mcpUrl =
-      body.mcpUrl ??
-      (body.kind === "o11-service-studio" && body.host
-        ? /^https?:\/\//i.test(body.host.trim())
-          ? body.host.trim()
-          : `http://${host}${/:\d+/.test(host ?? "") ? "" : ":41820"}/mcp`
-        : undefined);
+      body.mcpUrl ?? (body.kind === "o11-service-studio" ? studioUrlFrom(body.host) : undefined);
 
     // ODC Studio is read from this machine, so what is typed into the same box
     // is a folder, not a host.

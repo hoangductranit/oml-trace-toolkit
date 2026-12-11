@@ -45,6 +45,8 @@ import {
   forgetSecrets,
   loadProfiles,
   describeCatalog,
+  describeStudio,
+  studioUrlFrom,
   listAssets,
   listEnvironments,
   secretReader,
@@ -338,11 +340,30 @@ async function cmdTools(args: Args): Promise<void> {
   const id = args.positional[0];
   const profile = profiles.find((p) => p.id === id || p.label === id) ?? profiles[0];
   if (!profile) fail("No connections yet.", "npm run hub -- connect --kind odc-mcp --host mytenant.outsystems.dev");
-  if (profile.kind !== "odc-mcp") {
+  if (profile.kind !== "odc-mcp" && profile.kind !== "o11-service-studio") {
     fail(
       `${profile.label} is a ${profile.kind} connection, which has no MCP catalog.`,
-      "This command is for the ODC browser sign-in connection.",
+      "This command is for the two MCP connections: the ODC browser sign-in, and Service Studio on this machine.",
     );
+  }
+
+  if (profile.kind === "o11-service-studio") {
+    const studio = await describeStudio(profile, { secret: secretReader(profile.id) });
+    if (asJson(args.flags)) return out(JSON.stringify(studio, null, 2));
+    out(`${studio.tools.length} read(s) offered by Service Studio on ${studio.endpoint}.`);
+    out();
+    out("Open right now:");
+    for (const row of studio.open) {
+      out(
+        `  ${(row.name ?? row.tabId ?? "module").padEnd(24)} ${row.moduleType ?? "module"}${
+          row.isSelected ? ", the tab in front of you" : ""
+        }`,
+      );
+    }
+    out();
+    out("The catalog:");
+    for (const tool of studio.tools) out(`  ${tool.name}`);
+    return;
   }
 
   const catalog = await describeCatalog(profile, { secret: secretReader(profile.id) });
@@ -373,7 +394,7 @@ async function cmdSync(args: Args): Promise<void> {
     if (profiles.length === 0) {
       out("No connections yet. Add one with:");
       out("  npm run hub -- connect --kind odc --host mytenant.outsystems.dev --label \"ODC dev\"");
-      out("  npm run hub -- connect --kind o11-service-studio --label \"Service Studio\"");
+      out("  npm run hub -- connect --kind o11-service-studio --label \"Service Studio\"  # the module open in O11 Service Studio");
       out();
       out("Connectors available:");
       for (const connector of CONNECTORS) {
@@ -425,7 +446,9 @@ async function cmdSync(args: Args): Promise<void> {
       out(
         environments.scoped
           ? "Environments (pass --env to choose one):"
-          : "Environments on this connection (the tenant's indexes are tenant-wide, so --env narrows nothing):",
+          : profile.kind === "o11-service-studio"
+            ? "Environment this Studio is signed in to (it reads the module you have open, so --env narrows nothing):"
+            : "Environments on this connection (the tenant's indexes are tenant-wide, so --env narrows nothing):",
       );
       for (const option of environments.environments) {
         const label = option.portfolio ? `${option.name} (${option.portfolio})` : option.name;
@@ -701,8 +724,14 @@ function cmdConnect(args: Args): void {
     platform: kind.startsWith("odc") ? "ODC" : "O11",
     kind,
     portfolioId: (args.flags.portfolio as string) ?? (kind.startsWith("odc") ? "odc" : "o11"),
-    host: normalizeHost(args.flags.host as string | undefined),
-    mcpUrl: args.flags["mcp-url"] as string | undefined,
+    // Service Studio is addressed by its endpoint, so a port or host typed for
+    // that connector becomes one rather than an API host.
+    host: kind === "o11-service-studio" ? undefined : normalizeHost(args.flags.host as string | undefined),
+    mcpUrl:
+      (args.flags["mcp-url"] as string | undefined) ??
+      (kind === "o11-service-studio"
+        ? studioUrlFrom(args.flags.host as string | undefined)
+        : undefined),
     localPath: (args.flags.path as string | undefined) ?? undefined,
     environment: args.flags.environment as string | undefined,
     include: typeof args.flags.include === "string" ? args.flags.include.split(",") : undefined,
@@ -1128,8 +1157,9 @@ function cmdHelp(): void {
   out("    --only A,B [--no-deps]        read only these, plus what they reference");
   out("    --match substring             treat --only as prefixes, not exact names");
   out("    --env <name>                  which environment to read (see --list)");
-  out("  tools <connection>              what the tenant's MCP catalog offers, and");
-  out("                                  which lookup the hub matched to what");
+  out("  tools <connection>              what an MCP connection offers: a tenant's");
+  out("                                  lookups, or Service Studio's reads and");
+  out("                                  the modules it has open");
   out("  remove <module>... | --imported  take modules and their findings back out");
   out("  clear --yes                     empty the whole cache, every portfolio of it");
   out("  export [--out file.json]        write the whole model out as a snapshot");

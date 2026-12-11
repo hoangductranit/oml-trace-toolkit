@@ -13,7 +13,8 @@ import type {
 import { odcConnector } from "./odc";
 import { odcMcpConnector } from "./odc-mcp";
 import { odcStudioConnector } from "./odc-studio";
-import { lifeTimeConnector, serviceCenterConnector, serviceStudioConnector } from "./o11";
+import { lifeTimeConnector, serviceCenterConnector } from "./o11";
+import { serviceStudioConnector } from "./service-studio";
 
 import { normalizeHost } from "./types";
 import { readStoredSecret, storedSecretNames } from "./vault";
@@ -26,7 +27,14 @@ export * from "./mcp-client";
 export { odcConnector } from "./odc";
 export { odcMcpConnector, describeCatalog } from "./odc-mcp";
 export { odcStudioConnector, discover as discoverStudioFiles, studioRoots } from "./odc-studio";
-export { lifeTimeConnector, serviceCenterConnector, serviceStudioConnector } from "./o11";
+export { lifeTimeConnector, serviceCenterConnector } from "./o11";
+export {
+  serviceStudioConnector,
+  describeStudio,
+  studioEndpoint,
+  studioUrlFrom,
+  STUDIO_MCP_URL,
+} from "./service-studio";
 
 export const CONNECTORS: Connector[] = [
   odcMcpConnector,
