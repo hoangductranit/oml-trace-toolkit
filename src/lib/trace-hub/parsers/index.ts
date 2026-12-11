@@ -6,6 +6,7 @@ import { parsePackageZip } from "./package-zip";
 import { parseOutDocXml } from "./outdoc-xml";
 import { parseSnapshot } from "./snapshot";
 import { looksLikeXml } from "./xml";
+import { ODC_ASSET_LABEL, classifyOml, type PlatformVerdict } from "./platform-detect";
 
 export * from "./zip";
 export * from "./xml";
@@ -15,6 +16,7 @@ export * from "./oml-binary";
 export * from "./package-zip";
 export * from "./outdoc-xml";
 export * from "./snapshot";
+export * from "./platform-detect";
 
 export type DetectedFormat = "oml" | "zip" | "xml" | "json" | "unknown";
 
@@ -46,6 +48,74 @@ export interface ParseFileResult {
   /** Present only when the file was a full hub snapshot. */
   portfolio?: Portfolio;
   notes: string[];
+  /** What the file says about its platform, per module, with the evidence. */
+  verdicts: { module: string; verdict: PlatformVerdict }[];
+}
+
+export interface ImportPolicy {
+  /**
+   * Accept a traditional OutSystems 11 module, or a file whose platform cannot
+   * be proved. Off by default: the hub takes ODC assets from dropped files, and
+   * an O11 module is read through Service Studio's MCP server instead, which is
+   * the only source that gives its logic.
+   */
+  allowTraditional?: boolean;
+}
+
+export interface ImportDecision {
+  accepted: OmlModule[];
+  rejected: { module: string; platform: Platform | "Unknown"; reason: string }[];
+  notes: string[];
+}
+
+/**
+ * Applies the policy to a parsed file.
+ *
+ * A hub snapshot is exempt: it is the hub's own model being moved between
+ * machines, not an OutSystems file, and it can legitimately hold O11 modules
+ * that a Service Studio sync read properly.
+ */
+export function applyImportPolicy(
+  result: ParseFileResult,
+  policy: ImportPolicy = {},
+): ImportDecision {
+  if (policy.allowTraditional || result.format === "json") {
+    return { accepted: result.modules, rejected: [], notes: [] };
+  }
+
+  const accepted: OmlModule[] = [];
+  const rejected: ImportDecision["rejected"] = [];
+  const notes: string[] = [];
+
+  for (const mod of result.modules) {
+    const verdict = result.verdicts.find((entry) => entry.module === mod.name)?.verdict;
+    const platform = verdict?.platform ?? mod.platform;
+    if (platform === "ODC") {
+      accepted.push(mod);
+      continue;
+    }
+
+    const why = verdict?.evidence.join("; ") ?? "the file names no platform";
+    rejected.push({
+      module: mod.name,
+      platform,
+      reason:
+        platform === "O11"
+          ? `${mod.name} is a traditional OutSystems 11 module (${why}), so it was not imported.`
+          : `${mod.name} could not be proved to be an ODC asset (${why}), so it was not imported.`,
+    });
+  }
+
+  if (rejected.length > 0) {
+    notes.push(
+      "Dropped files are taken as ODC assets: an app (web or mobile), an agentic app, a library or " +
+        "a mobile library. For an OutSystems 11 module, connect Service Studio's MCP server, which " +
+        "reads its screens, flows and queries properly, instead of a .oml the platform encrypts.",
+      'To import it anyway, as a shell with its gaps recorded, turn on "Also accept OutSystems 11 files".',
+    );
+  }
+
+  return { accepted, rejected, notes };
 }
 
 /**
@@ -58,9 +128,12 @@ export function parseFile(buf: Buffer, opts: ParseFileOptions): ParseFileResult 
   switch (format) {
     case "oml": {
       const inspection = inspectOmlBinary(buf);
+      const name = path.basename(opts.fileName).replace(/\.oml$/i, "");
+      const verdict = classifyOml(inspection, name);
       const parsed = parseOmlBinary(buf, {
-        name: path.basename(opts.fileName).replace(/\.oml$/i, ""),
-        platform: opts.platform,
+        name,
+        platform: opts.platform ?? (verdict.platform === "Unknown" ? undefined : verdict.platform),
+        kind: verdict.assetKind,
         app: opts.app,
         sourcePath: opts.fileName,
       });
@@ -68,17 +141,24 @@ export function parseFile(buf: Buffer, opts: ParseFileOptions): ParseFileResult 
         `${opts.fileName}: ${(buf.length / 1024).toFixed(0)} KB, ` +
           `${inspection.fragments.length} readable fragment(s)` +
           (inspection.versionHint ? `, platform version ${inspection.versionHint}` : ""),
+        `${name} reads as ${
+          verdict.platform === "ODC"
+            ? `an ODC ${ODC_ASSET_LABEL[verdict.assetKind ?? "ODCApp"]}`
+            : verdict.platform === "O11"
+              ? "a traditional OutSystems 11 module"
+              : "neither ODC nor OutSystems 11 for certain"
+        }: ${verdict.evidence.join("; ")}.`,
       ];
       if (inspection.fragments.length === 0) {
         notes.push(
-          `${parsed.name} is now in the cache as a shell: its name, size, platform version and ` +
+          `${parsed.name} could be read only as a shell: its name, size, platform version and ` +
             `digest are known, and the audit will not pretend it read the model.`,
           `This module's fragments are encrypted, so a dropped .oml cannot give screens, logic, ` +
             `SQL or JavaScript. Connect Service Studio's MCP server (O11) or the ODC APIs for those, ` +
             `under "Connect an environment once" below.`,
         );
       }
-      return { format, modules: [parsed], notes };
+      return { format, modules: [parsed], notes, verdicts: [{ module: name, verdict }] };
     }
 
     case "zip": {
@@ -87,7 +167,27 @@ export function parseFile(buf: Buffer, opts: ParseFileOptions): ParseFileResult 
         platform: opts.platform,
         app: opts.app,
       });
-      return { format, modules: result.modules, notes: result.notes };
+      // `.oap` and `.osp` are OutSystems 11 application packages by definition;
+      // any other archive is judged on what it says about itself.
+      const packaged = /\.(oap|osp)$/i.test(opts.fileName);
+      return {
+        format,
+        modules: result.modules,
+        notes: result.notes,
+        verdicts: result.modules.map((mod) => ({
+          module: mod.name,
+          verdict: {
+            platform: packaged ? ("O11" as const) : (opts.platform ?? ("Unknown" as const)),
+            evidence: [
+              packaged
+                ? `${path.extname(opts.fileName)} is an OutSystems 11 application package`
+                : opts.platform
+                  ? `the import was told this package is ${opts.platform}`
+                  : "an archive alone does not say which platform it came from",
+            ],
+          },
+        })),
+      };
     }
 
     case "xml": {
@@ -100,6 +200,17 @@ export function parseFile(buf: Buffer, opts: ParseFileOptions): ParseFileResult 
         format,
         modules,
         notes: [`${opts.fileName}: ${modules.length} module(s) read from XML.`],
+        verdicts: modules.map((mod) => ({
+          module: mod.name,
+          verdict: {
+            platform: opts.platform ?? ("Unknown" as const),
+            evidence: [
+              opts.platform
+                ? `the import was told this XML is ${opts.platform}`
+                : "model XML does not name its platform",
+            ],
+          },
+        })),
       };
     }
 
@@ -110,6 +221,13 @@ export function parseFile(buf: Buffer, opts: ParseFileOptions): ParseFileResult 
         modules: result.modules,
         portfolio: result.portfolio,
         notes: result.notes,
+        verdicts: result.modules.map((mod) => ({
+          module: mod.name,
+          verdict: {
+            platform: mod.platform,
+            evidence: ["a hub snapshot records the platform each module was read from"],
+          },
+        })),
       };
     }
 
@@ -117,6 +235,7 @@ export function parseFile(buf: Buffer, opts: ParseFileOptions): ParseFileResult 
       return {
         format,
         modules: [],
+        verdicts: [],
         notes: [
           `${opts.fileName} was not recognised. The hub reads .oml module exports, ` +
             `.oap/.osp/.zip packages, OutSystems model XML and hub snapshot JSON.`,

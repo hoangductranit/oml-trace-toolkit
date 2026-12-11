@@ -6,6 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { LAYER_CLASS, num } from "./lib";
 import { useHubData } from "./use-hub-data";
+import { MODULE_KIND_LABEL } from "@/lib/trace-hub/parsers/platform-detect";
+import type { ModuleKind } from "@/lib/trace-hub/types";
 
 interface GraphNode {
   name: string;
@@ -182,7 +184,7 @@ export function ArchitectureTab({
                     {node.name}
                   </text>
                   <text x={10} y={37} className="fill-muted-foreground text-[10px]">
-                    {node.platform} · {node.kind}
+                    {node.platform} · {MODULE_KIND_LABEL[node.kind as ModuleKind] ?? node.kind}
                   </text>
                   <text x={10} y={52} className="fill-muted-foreground text-[10px]">
                     {node.elements} elements · {node.findings} findings

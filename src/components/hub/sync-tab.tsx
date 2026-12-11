@@ -18,6 +18,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { postForm, postJson, num } from "./lib";
 import { useHubData } from "./use-hub-data";
+import { MODULE_KIND_LABEL } from "@/lib/trace-hub/parsers/platform-detect";
+import type { ModuleKind } from "@/lib/trace-hub/types";
 
 interface CredentialHelp {
   summary: string;
@@ -72,6 +74,7 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
   const [host, setHost] = useState("");
   const [label, setLabel] = useState("");
   const [newSecrets, setNewSecrets] = useState<Record<string, string>>({});
+  const [allowTraditional, setAllowTraditional] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -81,6 +84,7 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
     modules: {
       name: string;
       platform: string;
+      kind: ModuleKind;
       sourceKind: string;
       sourcePath?: string;
       sizeBytes?: number;
@@ -178,14 +182,23 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
   async function upload(files: FileList) {
     const form = new FormData();
     for (const file of files) form.append("files", file);
+    if (allowTraditional) form.append("allowTraditional", "1");
     const result = await act("upload", () =>
-      postForm<{ notes: string[]; modules: number; findings: number }>("/api/hub/upload", form),
+      postForm<{
+        notes: string[];
+        modules: number;
+        findings: number;
+        rejected?: { module: string; platform: string; reason: string }[];
+      }>("/api/hub/upload", form),
     );
     if (result) {
       setLog([
         ...result.notes,
-        `Cache now holds ${result.modules} module(s) and ${result.findings} findings.`,
+        result.modules > 0
+          ? `Cache now holds ${result.modules} module(s) and ${result.findings} findings.`
+          : "Nothing was added to the cache.",
       ]);
+      await reload();
       await onChanged();
     }
   }
@@ -199,6 +212,11 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
             Works entirely offline: a module export (<code>.oml</code>), an application package (
             <code>.oap</code>, <code>.osp</code>, <code>.zip</code>), generated source, model XML, or a
             hub snapshot. Files are parsed in memory and only the extracted model is cached.
+            <br />
+            A dropped file is taken as an <strong>ODC asset</strong> — an app (web or mobile), an
+            agentic app, a library or a mobile library. A traditional OutSystems 11 module is refused,
+            because its <code>.oml</code> is encrypted: read it through Service Studio&apos;s MCP
+            server instead, which gives the screens, flows and queries the file cannot.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -236,6 +254,19 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
               Choose files
             </Button>
           </div>
+          <label className="text-muted-foreground flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="border-input mt-0.5 size-4 rounded"
+              checked={allowTraditional}
+              onChange={(event) => setAllowTraditional(event.target.checked)}
+            />
+            <span>
+              Also accept OutSystems 11 files, and files whose platform cannot be proved. They land as
+              shells with their gaps recorded, so the audit never claims to have read logic it could
+              not see.
+            </span>
+          </label>
         </CardContent>
       </Card>
 
@@ -271,7 +302,9 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
                 <div className="min-w-0">
                   <p className="flex items-center gap-2 text-sm font-medium">
                     {mod.name}
-                    <Badge variant="outline">{mod.platform}</Badge>
+                    <Badge variant="outline">
+                      {mod.platform} {MODULE_KIND_LABEL[mod.kind] ?? mod.kind}
+                    </Badge>
                   </p>
                   <p className="text-muted-foreground text-xs">
                     {mod.sourcePath ?? mod.sourceKind}

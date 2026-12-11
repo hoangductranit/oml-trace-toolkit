@@ -12,6 +12,7 @@ import {
 import type { OmlModule } from "../types";
 import { parseFile } from "../parsers";
 import { emptyModule, inferLayerFromName } from "../parsers/module-shell";
+import { ODC_ASSET_LABEL, odcAssetKindFromType } from "../parsers/platform-detect";
 
 /**
  * ODC connector.
@@ -179,6 +180,9 @@ export const odcConnector: Connector = {
 
         // The presigned URL authenticates itself; sending the bearer as well is
         // rejected by the storage layer.
+        notes.push(
+          `${name}: ODC ${ODC_ASSET_LABEL[odcAssetKindFromType(pick(asset.type, asset.Type), name)]}.`,
+        );
         const buffer = await httpBinary(url);
         const parsed = parseFile(buffer, { fileName: `${name}.zip`, platform: "ODC", app: name });
 
@@ -190,6 +194,7 @@ export const odcConnector: Connector = {
             ...mod,
             key,
             platform: "ODC",
+            kind: odcAssetKindFromType(pick(asset.type, asset.Type), name),
             app: name,
             revision: revision ?? mod.revision,
             digest: digest ?? mod.digest,
@@ -205,7 +210,7 @@ export const odcConnector: Connector = {
             key,
             name,
             platform: "ODC",
-            kind: /library/i.test(pick(asset.type, asset.Type) ?? "") ? "ODCLibrary" : "ODCApp",
+            kind: odcAssetKindFromType(pick(asset.type, asset.Type), name),
             layer: inferLayerFromName(name),
             app: name,
             sourceKind: "odc-asset-repository",

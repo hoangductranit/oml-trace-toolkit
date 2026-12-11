@@ -34,7 +34,7 @@ import { demoPortfolio } from "../src/lib/trace-hub/demo/portfolio";
 import { analyzePortfolio, RULE_CATALOG, rulesByCategory } from "../src/lib/trace-hub/analyzer";
 import { investigate } from "../src/lib/trace-hub/investigator";
 import { buildGraph, entryPaths, refKey } from "../src/lib/trace-hub/graph";
-import { parseFile } from "../src/lib/trace-hub/parsers";
+import { applyImportPolicy, parseFile } from "../src/lib/trace-hub/parsers";
 import { normalizePortfolio } from "../src/lib/trace-hub/model";
 import {
   CONNECTORS,
@@ -164,6 +164,8 @@ function cmdImport(args: Args): void {
   const existing = loadPortfolio(db, portfolioId);
   const modules = existing ? [...existing.modules] : [];
   const notes: string[] = [];
+  const rejected: { module: string; reason: string }[] = [];
+  const allowTraditional = args.flags["allow-o11"] === true;
 
   for (const file of files) {
     if (!fs.existsSync(file)) {
@@ -172,7 +174,10 @@ function cmdImport(args: Args): void {
     }
     const parsed = parseFile(fs.readFileSync(file), { fileName: path.basename(file) });
     notes.push(...parsed.notes);
-    for (const mod of parsed.modules) {
+    const decision = applyImportPolicy(parsed, { allowTraditional });
+    notes.push(...decision.notes, ...decision.rejected.map((entry) => entry.reason));
+    rejected.push(...decision.rejected);
+    for (const mod of decision.accepted) {
       const index = modules.findIndex((m) => m.name.toLowerCase() === mod.name.toLowerCase());
       if (index >= 0) modules[index] = mod;
       else modules.push(mod);
@@ -192,7 +197,9 @@ function cmdImport(args: Args): void {
   writeFindings(db, portfolioId, analysis.findings);
 
   if (asJson(args.flags)) {
-    return out(JSON.stringify({ ...result, notes, findings: analysis.findings.length }, null, 2));
+    return out(
+      JSON.stringify({ ...result, notes, rejected, findings: analysis.findings.length }, null, 2),
+    );
   }
   for (const note of notes) out(note);
   out(
@@ -732,7 +739,7 @@ function cmdHelp(): void {
   out();
   out("Filling the cache:");
   out("  seed                            load the demo portfolio");
-  out("  import <file>...                .oml, .oap, .osp, .zip, model XML or snapshot JSON");
+  out("  import <file>... [--allow-o11]  .oml, .oap, .osp, .zip, model XML or snapshot JSON");
   out("  connect --kind <connector>      save a connection");
   out("  credentials <connection>        type its credentials once (--show, --forget)");
   out("  sync [<connection>] [--full]    read an environment; delta by default");

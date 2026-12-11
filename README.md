@@ -125,6 +125,22 @@ Offline is a first-class path. If you cannot open a port to an environment, expo
 import the files: `.oml` module exports, `.oap`/`.osp` application packages, generated source zips,
 model XML, or a snapshot another hub exported.
 
+A dropped file is read as an **ODC asset**, and the hub says which of the four shapes it is: an app
+(web), an app (mobile), an agentic app, a library or a mobile library. It decides from the file
+itself — the platform version in the container header, ODC-only markers such as `ODCStudio`,
+`AgentDefinition` and `AIModelConnection`, the asset type an ODC package records, and only then the
+module's name — and it prints the evidence next to the verdict, so a wrong guess is visible rather
+than silent. When nothing in the file names a platform, the verdict is "cannot tell", never ODC on
+hope.
+
+A file that reads as a traditional OutSystems 11 module is refused, and so is one whose platform
+cannot be proved. That is not a rule for its own sake: an O11 `.oml` is encrypted, so importing it
+buys a shell and no screens, flows, queries or JavaScript, while Service Studio's MCP server reads
+the same module properly and needs no credential. The refusal names the module, the evidence and
+that alternative. To take it anyway, as a shell with its gaps recorded, turn on *Also accept
+OutSystems 11 files* in the Sync tab, or pass `--allow-o11` to `hub import`. A hub snapshot is the
+hub's own model and is never refused.
+
 One honest limit on dropped files: a modern `.oml` has an encrypted model, not merely a compressed
 one. The hub reads the container, recovers any fragment that is only compressed, and reports the rest
 as an extraction gap, so an encrypted module lands in the cache as a shell — name, size, platform

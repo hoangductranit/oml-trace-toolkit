@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import zlib from "node:zlib";
-import type { ExtractionGap, OmlModule, Platform } from "../types";
+import type { ExtractionGap, ModuleKind, OmlModule, Platform } from "../types";
 import { looksLikeXml } from "./xml";
 import { emptyModule, inferKindFromName, inferLayerFromName } from "./module-shell";
 import { buildModuleFromFragments } from "./oml-fragments";
@@ -210,6 +210,8 @@ export function inspectOmlBinary(buf: Buffer): OmlInspection {
 export interface OmlParseOptions {
   name: string;
   platform?: Platform;
+  /** Asset kind, when the caller recognised one; otherwise read from the name. */
+  kind?: ModuleKind;
   app?: string;
   sourcePath?: string;
 }
@@ -222,7 +224,7 @@ export function parseOmlBinary(buf: Buffer, opts: OmlParseOptions): OmlModule {
     key: `oml:${inspection.digest}`,
     name: opts.name,
     platform,
-    kind: inferKindFromName(opts.name),
+    kind: opts.kind ?? inferKindFromName(opts.name),
     layer: inferLayerFromName(opts.name),
     app: opts.app,
     sourceKind: "oml-binary",

@@ -1,7 +1,7 @@
 import { assertSameOrigin, hubDb, jsonError } from "@/lib/trace-hub/server";
 import { indexPortfolio, writeFindings } from "@/lib/trace-hub/db/indexer";
 import { activePortfolioId, loadPortfolio, setActivePortfolio } from "@/lib/trace-hub/db/queries";
-import { parseFile } from "@/lib/trace-hub/parsers";
+import { applyImportPolicy, parseFile } from "@/lib/trace-hub/parsers";
 import { analyzePortfolio } from "@/lib/trace-hub/analyzer";
 import type { OmlModule, Platform, Portfolio } from "@/lib/trace-hub/types";
 
@@ -25,8 +25,13 @@ export async function POST(request: Request) {
     const portfolioId = (form.get("portfolio") as string | null) ?? activePortfolioId(db) ?? "local";
     const existing = loadPortfolio(db, portfolioId);
 
+    // Dropped files are ODC assets unless the caller says otherwise; a
+    // traditional OutSystems 11 module is read through Service Studio instead.
+    const allowTraditional = form.get("allowTraditional") === "1";
+
     const modules: OmlModule[] = existing ? [...existing.modules] : [];
     const notes: string[] = [];
+    const rejected: { module: string; platform: string; reason: string }[] = [];
     let snapshot: Portfolio | undefined;
 
     for (const file of files) {
@@ -40,8 +45,11 @@ export async function POST(request: Request) {
         app,
       });
       notes.push(...parsed.notes);
+      const decision = applyImportPolicy(parsed, { allowTraditional });
+      notes.push(...decision.notes, ...decision.rejected.map((entry) => entry.reason));
+      rejected.push(...decision.rejected);
       if (parsed.portfolio) snapshot = parsed.portfolio;
-      for (const mod of parsed.modules) {
+      for (const mod of decision.accepted) {
         const index = modules.findIndex((m) => m.name.toLowerCase() === mod.name.toLowerCase());
         if (index >= 0) modules[index] = mod;
         else modules.push(mod);
@@ -49,7 +57,7 @@ export async function POST(request: Request) {
     }
 
     if (modules.length === 0) {
-      return Response.json({ notes, modules: 0, findings: 0, aiTokensUsed: 0 });
+      return Response.json({ notes, rejected, modules: 0, findings: 0, aiTokensUsed: 0 });
     }
 
     const portfolio: Portfolio = {
@@ -67,6 +75,7 @@ export async function POST(request: Request) {
     return Response.json({
       ...indexed,
       notes,
+      rejected,
       modules: portfolio.modules.length,
       findings: analysis.findings.length,
       bySeverity: analysis.bySeverity,

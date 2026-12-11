@@ -26,8 +26,12 @@ export type ModuleKind =
   | "Service"
   | "Library"
   | "Theme"
+  // The four shapes an ODC asset comes in, plus mobile as its own kind.
   | "ODCApp"
+  | "ODCMobileApp"
+  | "ODCAgenticApp"
   | "ODCLibrary"
+  | "ODCMobileLibrary"
   | "Unknown";
 
 /** How a module reached the local cache. Drives the extraction-depth warnings. */
