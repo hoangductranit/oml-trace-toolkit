@@ -89,8 +89,19 @@ export const odcConnector: Connector = {
     "Module shape, entities, screens and embedded code from the published source-code package. Node-level logic depends on what the package contains for each asset type.",
   requiredSecrets: [
     { env: "ODC_CLIENT_ID", description: "API Client id from the ODC portal" },
-    { env: "ODC_CLIENT_SECRET", description: "API Client secret (kept in the environment, never written to disk)" },
+    { env: "ODC_CLIENT_SECRET", description: "API Client secret, shown once when the client is created" },
   ],
+  credentialHelp: {
+    summary:
+      "ODC's source-code APIs authenticate as an API Client, not as a person, so there is no browser sign-in to cache. Create the client once in the portal and paste its two values here.",
+    steps: [
+      "Open the ODC portal as a user with the Administrator role.",
+      "Go to Organization settings, then API clients, and create a client.",
+      "Give it the Asset management permission, which is what reads deployed assets and their source code.",
+      "Copy the client id and the secret the portal shows once, and paste them below.",
+    ],
+    url: ({ host }) => (host ? `https://${host}/organization-settings/api-clients` : undefined),
+  },
 
   async fetchPortfolio(
     profile: ConnectionProfile,

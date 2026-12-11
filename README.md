@@ -79,11 +79,13 @@ python3 tools/trace_cli.py findings --severity Critical
 
 ## Connecting an environment
 
-Add a connection once, from the Sync tab or the CLI. A connection stores hosts and ids only — never a
-credential. Credentials are read from environment variables at the moment of a sync.
+Add a connection once, from the Sync tab or the CLI, then type its credential once. The connection
+itself stores hosts and ids only.
 
 ```bash
 npm run hub -- connect --kind odc --host mytenant.outsystems.dev --label "ODC development"
+npm run hub -- credentials odc          # type the client id and secret, not echoed
+npm run hub -- credentials odc --show   # where each one is coming from
 npm run hub -- connect --kind o11-service-studio --label "Service Studio"
 npm run hub -- sync                     # delta: only modules whose revision moved
 npm run hub -- sync --full
@@ -96,13 +98,37 @@ npm run hub -- sync --full
 | `o11-service-center` | Module binaries from one O11 environment | `SERVICE_CENTER_USER`, `SERVICE_CENTER_PASSWORD` |
 | `odc` | Deployed assets and their source from an ODC tenant, through the Portfolio and Asset Repository APIs | `ODC_CLIENT_ID`, `ODC_CLIENT_SECRET` (an API client with Asset management permission) |
 
-In Cloud Agents, add these under **Cloud Agents → Secrets** in the Cursor Dashboard; locally, export
-them in the shell that starts the hub. Nothing works without them, and nothing is written to disk:
-`.oml-hub/connections.json` holds the *names* of the variables, not their values.
+### Where the credential comes from
+
+None of these APIs has an interactive browser sign-in to cache. ODC's source-code APIs authenticate
+as an **API client** (Organization settings → API clients, with the Asset management permission),
+LifeTime takes a **service-account token**, and Service Center takes a **user and password**. Service
+Studio needs nothing at all, because it is already signed in to your environment and its MCP server
+runs on your own machine — which is also why it gives the deepest read.
+
+So the hub asks you to paste the value once, and then keeps it:
+
+1. **Typed into the hub.** The Credentials panel on a connection, or `hub credentials <connection>`.
+   Values go to `.oml-hub/credentials.json`, written owner-only (0600) beside the cache and outside
+   the repository, the way a CLI keeps its own credentials. **Forget stored credentials** deletes
+   them.
+2. **From the environment.** Export `ODC_CLIENT_ID` and friends in the shell that starts the hub, or
+   in Cloud Agents add them under **Cloud Agents → Secrets** in the Cursor Dashboard. An environment
+   variable always wins over a stored value, so a shared machine can keep every secret out of files.
+
+`.oml-hub/connections.json` never holds a credential, and the web API never sends a stored value back
+to the page. Where the hub itself runs on a shared or cloud machine, prefer the environment path:
+a typed credential is stored on whichever machine serves the page.
 
 Offline is a first-class path. If you cannot open a port to an environment, export the modules and
 import the files: `.oml` module exports, `.oap`/`.osp` application packages, generated source zips,
 model XML, or a snapshot another hub exported.
+
+One honest limit on dropped files: a modern `.oml` has an encrypted model, not merely a compressed
+one. The hub reads the container, recovers any fragment that is only compressed, and reports the rest
+as an extraction gap, so an encrypted module lands in the cache as a shell — name, size, platform
+version, digest — and no rule ever pretends it read the logic. For screens, action flows, SQL and
+JavaScript, use a connection: Service Studio's MCP server for O11, or the ODC APIs for a tenant.
 
 ## What the audit looks for
 

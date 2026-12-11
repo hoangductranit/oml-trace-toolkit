@@ -1,3 +1,4 @@
+import zlib from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { detectFormat, parseFile } from "@/lib/trace-hub/parsers";
 import { inspectOmlBinary } from "@/lib/trace-hub/parsers/oml-binary";
@@ -46,6 +47,42 @@ describe("reading an encrypted module export", () => {
 
   it("reports the platform version it found in the header", () => {
     expect(inspectOmlBinary(fakeOml()).versionHint).toMatch(/11\./);
+  });
+
+  it("says the model is encrypted and points at the connectors instead of guessing", () => {
+    const gap = parsed.modules[0].extractionGaps.find((g) => g.area === "model fragments");
+    expect(gap?.reason).toMatch(/encrypted/);
+    expect(gap?.remedy).toMatch(/Service Studio|ODC/);
+    expect(parsed.notes.join(" ")).toMatch(/Connect Service Studio's MCP server/);
+  });
+});
+
+describe("reading a module export whose fragments are only compressed", () => {
+  /**
+   * A fragment stream sits in the middle of the container, so the bytes that
+   * follow it are not part of it. A strict inflate reads nothing here.
+   */
+  function compressedOml(): Buffer {
+    const xml =
+      '<Entities xmlns="http://www.outsystems.com/">' +
+      '<Entity Name="Claim" IsPublic="True"><Attribute Name="Id" DataType="LongInteger"/>' +
+      '<Attribute Name="Amount" DataType="Decimal"/></Entity></Entities>';
+    return Buffer.concat([
+      Buffer.from("OML\u0000Version=11.26.1\u0000", "ascii"),
+      zlib.deflateSync(Buffer.from(xml, "utf8")),
+      Buffer.alloc(256, 0xa7),
+    ]);
+  }
+
+  it("recovers the fragment that follows the header", () => {
+    const inspection = inspectOmlBinary(compressedOml());
+    expect(inspection.fragments.length).toBeGreaterThan(0);
+    expect(inspection.fragments[0].text).toContain("Claim");
+  });
+
+  it("builds the entity out of the recovered fragment", () => {
+    const parsed = parseFile(compressedOml(), { fileName: "Claims_CS.oml", platform: "O11" });
+    expect(parsed.modules[0].entities.map((entity) => entity.name)).toContain("Claim");
   });
 });
 

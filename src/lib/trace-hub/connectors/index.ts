@@ -5,7 +5,11 @@ import type { Connector, ConnectionProfile, ConnectorContext, ConnectorResult } 
 import { odcConnector } from "./odc";
 import { lifeTimeConnector, serviceCenterConnector, serviceStudioConnector } from "./o11";
 
+import { normalizeHost } from "./types";
+import { readStoredSecret, storedSecretNames } from "./vault";
+
 export * from "./types";
+export * from "./vault";
 export { odcConnector } from "./odc";
 export { lifeTimeConnector, serviceCenterConnector, serviceStudioConnector } from "./o11";
 
@@ -40,7 +44,13 @@ export function loadProfiles(): ConnectionProfile[] {
   if (!fs.existsSync(file)) return [];
   try {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
-    return Array.isArray(parsed) ? (parsed as ConnectionProfile[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    // A profile saved before the host was normalised is repaired on the way out,
+    // so an older file does not keep failing every sync.
+    return (parsed as ConnectionProfile[]).map((profile) => ({
+      ...profile,
+      host: normalizeHost(profile.host),
+    }));
   } catch {
     return [];
   }
@@ -67,12 +77,34 @@ export function removeProfile(id: string): ConnectionProfile[] {
   return profiles;
 }
 
-/** Secrets come from the process environment only, so none is ever persisted. */
-export function envSecretReader(): ConnectorContext["secret"] {
+/**
+ * A credential comes from the environment first, and from the connection's own
+ * stored credentials second, so a shared machine can keep everything in the
+ * shell while a laptop can type it once.
+ */
+export function secretReader(profileId?: string): ConnectorContext["secret"] {
   return (name: string) => {
-    const value = process.env[name];
-    return value && value.trim().length > 0 ? value : undefined;
+    const fromEnv = process.env[name];
+    if (fromEnv && fromEnv.trim().length > 0) return fromEnv;
+    return profileId ? readStoredSecret(profileId, name) : undefined;
   };
+}
+
+/** Where each of a connection's credentials is coming from, for the UI. */
+export function secretSources(profile: ConnectionProfile): {
+  env: string;
+  description: string;
+  source: "environment" | "stored" | "missing";
+}[] {
+  const connector = connectorFor(profile.kind);
+  const stored = new Set(storedSecretNames(profile.id));
+  return connector.requiredSecrets.map((secret) => {
+    const name = Object.values(profile.secretEnv ?? {}).find((v) => v === secret.env) ?? secret.env;
+    const fromEnv = process.env[name];
+    const source =
+      fromEnv && fromEnv.trim().length > 0 ? "environment" : stored.has(name) ? "stored" : "missing";
+    return { ...secret, source };
+  });
 }
 
 export async function syncProfile(
@@ -81,7 +113,7 @@ export async function syncProfile(
 ): Promise<ConnectorResult> {
   const connector = connectorFor(profile.kind);
   const result = await connector.fetchPortfolio(profile, {
-    secret: envSecretReader(),
+    secret: secretReader(profile.id),
     include: options.include,
     onProgress: options.onProgress,
   });
@@ -94,13 +126,9 @@ export async function syncProfile(
   return result;
 }
 
-/** Which secrets a profile still needs, so the UI can say so before a sync. */
+/** Which credentials a profile still needs, so the UI can say so before a sync. */
 export function missingSecrets(profile: ConnectionProfile): { env: string; description: string }[] {
-  const connector = connectorFor(profile.kind);
-  const read = envSecretReader();
-  return connector.requiredSecrets.filter((secret) => {
-    const name =
-      Object.values(profile.secretEnv ?? {}).find((v) => v === secret.env) ?? secret.env;
-    return read(name) === undefined;
-  });
+  return secretSources(profile)
+    .filter((secret) => secret.source === "missing")
+    .map(({ env, description }) => ({ env, description }));
 }

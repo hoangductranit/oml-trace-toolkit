@@ -59,7 +59,36 @@ export interface Connector {
   depth: string;
   /** Environment variables it needs, with what each one is. */
   requiredSecrets: { env: string; description: string }[];
+  /**
+   * Where the credential is minted. None of these APIs has an interactive
+   * browser sign-in, so the UI shows these steps instead of a login button.
+   */
+  credentialHelp?: {
+    /** One line on what kind of credential this is. */
+    summary: string;
+    /** Path through the portal, in the order it is clicked. */
+    steps: string[];
+    /** Page to open, when the host is known. */
+    url?: (profile: Pick<ConnectionProfile, "host">) => string | undefined;
+  };
   fetchPortfolio(profile: ConnectionProfile, ctx: ConnectorContext): Promise<ConnectorResult>;
+}
+
+/**
+ * Keeps only the host out of whatever was typed.
+ *
+ * People paste what they have: a full portal URL, an MCP endpoint, a host with a
+ * trailing slash. Every API path is built from the host alone, so a leftover
+ * scheme or path turns into a 404 on the first call.
+ */
+export function normalizeHost(input?: string): string | undefined {
+  if (!input) return undefined;
+  const value = input
+    .trim()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")
+    .replace(/^www\./i, "")
+    .split(/[/?#]/)[0];
+  return value.length > 0 ? value : undefined;
 }
 
 export function matchesInclude(name: string, include?: string[]): boolean {

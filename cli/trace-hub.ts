@@ -38,10 +38,16 @@ import { parseFile } from "../src/lib/trace-hub/parsers";
 import { normalizePortfolio } from "../src/lib/trace-hub/model";
 import {
   CONNECTORS,
+  connectorFor,
+  forgetSecrets,
   loadProfiles,
   missingSecrets,
+  normalizeHost,
+  saveSecrets,
+  secretSources,
   syncProfile,
   upsertProfile,
+  vaultLocation,
   type ConnectionProfile,
 } from "../src/lib/trace-hub/connectors";
 import type { Portfolio } from "../src/lib/trace-hub/types";
@@ -230,8 +236,13 @@ async function cmdSync(args: Args): Promise<void> {
   const missing = missingSecrets(profile);
   if (missing.length > 0) {
     fail(
-      `${profile.label} needs ${missing.map((m) => m.env).join(" and ")} in the environment.`,
-      missing.map((m) => `  ${m.env}: ${m.description}`).join("\n"),
+      `${profile.label} still needs ${missing.map((m) => m.env).join(" and ")}.`,
+      [
+        ...missing.map((m) => `  ${m.env}: ${m.description}`),
+        "",
+        `Type them once: npm run hub -- credentials ${profile.id}`,
+        "Or export them as environment variables, which win over a stored value.",
+      ].join("\n"),
     );
   }
 
@@ -477,7 +488,7 @@ function cmdConnect(args: Args): void {
     platform: kind === "odc" ? "ODC" : "O11",
     kind,
     portfolioId: (args.flags.portfolio as string) ?? (kind === "odc" ? "odc" : "o11"),
-    host: args.flags.host as string | undefined,
+    host: normalizeHost(args.flags.host as string | undefined),
     mcpUrl: args.flags["mcp-url"] as string | undefined,
     environment: args.flags.environment as string | undefined,
     include: typeof args.flags.include === "string" ? args.flags.include.split(",") : undefined,
@@ -490,11 +501,139 @@ function cmdConnect(args: Args): void {
   out(`Reads: ${connector?.depth}`);
   if (connector && connector.requiredSecrets.length > 0) {
     out();
-    out("Set these in your environment before syncing (they are never written to disk):");
+    out("It needs these credentials:");
     for (const secret of connector.requiredSecrets) out(`  ${secret.env}: ${secret.description}`);
+    out();
+    out(`Type them once with: npm run hub -- credentials ${profile.id}`);
+    out("Or export them as environment variables, which always win over a stored value.");
   }
   out();
   out(`Then: npm run hub -- sync ${profile.id}`);
+}
+
+/**
+ * Asks for values one after another on a single reader. On a terminal the typing
+ * is not echoed, the way a CLI asks for a password; on a pipe the lines are read
+ * as they come, so a script can feed them in.
+ */
+async function withPrompt<T>(
+  run: (ask: (question: string) => Promise<string>) => Promise<T>,
+): Promise<T> {
+  const interactive = process.stdin.isTTY === true;
+
+  // On a pipe, readline emits every line as soon as the interface opens, so a
+  // second sequential question would wait for input that has already gone by.
+  // Reading the whole stream first keeps `hub credentials < answers.txt` working.
+  if (!interactive) {
+    const chunks: Buffer[] = [];
+    for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
+    const lines = Buffer.concat(chunks).toString("utf8").split(/\r?\n/);
+    return run(async (question) => {
+      process.stdout.write(`${question}\n`);
+      return lines.shift() ?? "";
+    });
+  }
+
+  const readline = await import("node:readline");
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+    terminal: true,
+  });
+
+  const ask = (question: string) =>
+    new Promise<string>((resolve) => {
+      process.stdout.write(question);
+      (rl as unknown as { _writeToOutput: (text: string) => void })._writeToOutput = () => {};
+      rl.question("", (answer) => {
+        process.stdout.write("\n");
+        resolve(answer);
+      });
+    });
+
+  try {
+    return await run(ask);
+  } finally {
+    rl.close();
+  }
+}
+
+/**
+ * None of the OutSystems source-code APIs has an interactive sign-in, so this is
+ * the CLI equivalent of a login: type each credential once and the hub keeps it
+ * next to the cache, owner-only, for every later sync.
+ */
+async function cmdCredentials(args: Args): Promise<void> {
+  const id = args.positional[0];
+  const profiles = loadProfiles();
+  if (!id) {
+    fail(
+      "Name the connection.",
+      profiles.length > 0
+        ? profiles.map((p) => `  ${p.id}: ${p.label}`).join("\n")
+        : "There are no connections yet. Make one with `hub connect --kind odc --host mytenant.outsystems.dev`.",
+    );
+  }
+  const profile = profiles.find((p) => p.id === id);
+  if (!profile) fail(`No connection called ${id}.`);
+
+  const connector = connectorFor(profile!.kind);
+  if (args.flags.forget) {
+    forgetSecrets(profile!.id);
+    out(`Forgot the stored credentials for ${profile!.id}.`);
+    return;
+  }
+
+  const sources = secretSources(profile!);
+  if (connector.requiredSecrets.length === 0) {
+    out(`${connector.label} needs no credential.`);
+    if (connector.credentialHelp) out(connector.credentialHelp.summary);
+    return;
+  }
+
+  if (args.flags.show) {
+    for (const secret of sources) out(`  ${secret.env}: ${secret.source}`);
+    out();
+    out(`Stored credentials live in ${vaultLocation()}.`);
+    return;
+  }
+
+  if (connector.credentialHelp) {
+    out(connector.credentialHelp.summary);
+    out();
+    connector.credentialHelp.steps.forEach((step, index) => out(`  ${index + 1}. ${step}`));
+    const url = connector.credentialHelp.url?.({ host: profile!.host });
+    if (url) out(`  Open: ${url}`);
+    out();
+  }
+
+  const typed = await withPrompt(async (ask) => {
+    const answers: Record<string, string> = {};
+    for (const secret of sources) {
+      if (secret.source === "environment") {
+        out(`${secret.env} is already set in the environment, so it is left alone.`);
+        continue;
+      }
+      const suffix = secret.source === "stored" ? " [stored, Enter keeps it]" : "";
+      const value = await ask(`${secret.env}${suffix}: `);
+      if (value.trim().length > 0) answers[secret.env] = value;
+    }
+    return answers;
+  });
+
+  if (Object.keys(typed).length === 0) {
+    out("Nothing changed.");
+    return;
+  }
+
+  const stored = saveSecrets(profile!.id, typed);
+  out(`Stored ${stored.join(", ")} in ${vaultLocation()} (owner-only).`);
+  const stillMissing = missingSecrets(profile!);
+  if (stillMissing.length > 0) {
+    out(`Still needs ${stillMissing.map((s) => s.env).join(", ")}.`);
+    return;
+  }
+  out(`Ready: npm run hub -- sync ${profile!.id}`);
 }
 
 function cmdExport(args: Args): void {
@@ -541,7 +680,8 @@ function cmdHelp(): void {
   out("Filling the cache:");
   out("  seed                            load the demo portfolio");
   out("  import <file>...                .oml, .oap, .osp, .zip, model XML or snapshot JSON");
-  out("  connect --kind <connector>      save a connection (credentials stay in the environment)");
+  out("  connect --kind <connector>      save a connection");
+  out("  credentials <connection>        type its credentials once (--show, --forget)");
   out("  sync [<connection>] [--full]    read an environment; delta by default");
   out("  export [--out file.json]        write the whole model out as a snapshot");
   out();
@@ -569,6 +709,10 @@ async function main(): Promise<void> {
         break;
       case "connect":
         cmdConnect(args);
+        break;
+      case "credentials":
+      case "login":
+        await cmdCredentials(args);
         break;
       case "analyze":
       case "audit":

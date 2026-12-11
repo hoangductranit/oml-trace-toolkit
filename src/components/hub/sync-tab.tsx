@@ -1,7 +1,16 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Loader2, Plug, RefreshCw, Trash2, Upload } from "lucide-react";
+import {
+  ExternalLink,
+  KeyRound,
+  Loader2,
+  Plug,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,11 +19,24 @@ import { Label } from "@/components/ui/label";
 import { postForm, postJson, num } from "./lib";
 import { useHubData } from "./use-hub-data";
 
+interface CredentialHelp {
+  summary: string;
+  steps: string[];
+  url?: string;
+}
+
 interface Connector {
   kind: string;
   label: string;
   depth: string;
   requiredSecrets: { env: string; description: string }[];
+  credentialHelp?: CredentialHelp;
+}
+
+interface SecretStatus {
+  env: string;
+  description: string;
+  source: "environment" | "stored" | "missing";
 }
 
 interface Profile {
@@ -26,24 +48,36 @@ interface Profile {
   mcpUrl?: string;
   lastSyncAt?: string;
   lastSyncModules?: number;
-  connector: { label: string; depth: string };
+  connector: { label: string; depth: string; credentialHelp?: CredentialHelp };
+  secrets: SecretStatus[];
   missingSecrets: { env: string; description: string }[];
 }
 
+const SOURCE_LABEL: Record<SecretStatus["source"], string> = {
+  environment: "from the environment",
+  stored: "stored on this machine",
+  missing: "not set yet",
+};
+
 export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
   const [version, setVersion] = useState(0);
-  const connections = useHubData<{ connectors: Connector[]; profiles: Profile[] }>(
-    `/api/hub/connections?v=${version}`,
-  );
+  const connections = useHubData<{
+    connectors: Connector[];
+    profiles: Profile[];
+    credentialStore: string;
+  }>(`/api/hub/connections?v=${version}`);
   const connectors = connections.data?.connectors ?? [];
   const profiles = connections.data?.profiles ?? [];
   const [kind, setKind] = useState("odc");
   const [host, setHost] = useState("");
   const [label, setLabel] = useState("");
+  const [newSecrets, setNewSecrets] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  const selected = connectors.find((connector) => connector.kind === kind);
 
   async function reload() {
     setVersion((value) => value + 1);
@@ -68,22 +102,30 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
         kind,
         host: host.trim() || undefined,
         label: label.trim() || host.trim() || kind,
+        secrets: newSecrets,
       });
       setHost("");
       setLabel("");
+      setNewSecrets({});
       await reload();
     });
   }
 
   async function sync(profile: Profile) {
     const result = await act(profile.id, () =>
-      postJson<{ progress?: string[]; warnings?: string[]; modules?: unknown[]; findings?: number }>(
-        "/api/hub/sync",
-        { id: profile.id },
-      ),
+      postJson<{
+        progress?: string[];
+        warnings?: string[];
+        modules?: unknown[];
+        findings?: number;
+      }>("/api/hub/sync", { id: profile.id }),
     );
     if (result) {
-      setLog([...(result.progress ?? []), ...(result.warnings ?? []), `${result.findings ?? 0} findings after sync.`]);
+      setLog([
+        ...(result.progress ?? []),
+        ...(result.warnings ?? []),
+        `${result.findings ?? 0} findings after sync.`,
+      ]);
       await reload();
       await onChanged();
     }
@@ -96,7 +138,10 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
       postForm<{ notes: string[]; modules: number; findings: number }>("/api/hub/upload", form),
     );
     if (result) {
-      setLog([...result.notes, `Cache now holds ${result.modules} module(s) and ${result.findings} findings.`]);
+      setLog([
+        ...result.notes,
+        `Cache now holds ${result.modules} module(s) and ${result.findings} findings.`,
+      ]);
       await onChanged();
     }
   }
@@ -154,9 +199,11 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-medium">Connect an environment once</CardTitle>
           <CardDescription>
-            Credentials are read from environment variables at the moment of a sync and never stored
-            with the connection. In Cloud Agents, add them under Cloud Agents &gt; Secrets in the Cursor
-            Dashboard; locally, export them in the shell that starts the hub.
+            Type the credential once and the hub keeps it for later syncs, owner-only and outside the
+            repository, in <code>{connections.data?.credentialStore ?? ".oml-hub/credentials.json"}</code>{" "}
+            on the machine running this hub. An environment variable of the same name always wins, so
+            where the hub runs in a Cloud Agent, adding the same names under Cloud Agents &gt; Secrets
+            keeps the value out of any file.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -166,7 +213,10 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
               <select
                 id="kind"
                 value={kind}
-                onChange={(event) => setKind(event.target.value)}
+                onChange={(event) => {
+                  setKind(event.target.value);
+                  setNewSecrets({});
+                }}
                 className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
               >
                 {connectors.map((connector) => (
@@ -177,12 +227,18 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
               </select>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="host">Host</Label>
+              <Label htmlFor="host">{kind === "o11-service-studio" ? "MCP address" : "Host"}</Label>
               <Input
                 id="host"
                 value={host}
                 onChange={(event) => setHost(event.target.value)}
-                placeholder="mytenant.outsystems.dev"
+                placeholder={
+                  kind === "o11-service-studio"
+                    ? "127.0.0.1:19000"
+                    : kind === "odc"
+                      ? "mytenant.outsystems.dev"
+                      : "lifetime.mycompany.com"
+                }
               />
             </div>
             <div className="space-y-1.5">
@@ -200,62 +256,72 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
             </Button>
           </div>
 
-          <p className="text-muted-foreground text-sm">
-            {connectors.find((connector) => connector.kind === kind)?.depth}
-          </p>
+          <p className="text-muted-foreground text-sm">{selected?.depth}</p>
+
+          {selected && selected.requiredSecrets.length > 0 ? (
+            <div className="bg-muted/40 space-y-3 rounded-lg border p-3">
+              <div className="flex items-start gap-2">
+                <KeyRound className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+                <p className="text-muted-foreground text-sm">
+                  {selected.credentialHelp?.summary ??
+                    "This connector needs a credential before its first sync."}
+                </p>
+              </div>
+              {selected.credentialHelp?.steps.length ? (
+                <ol className="text-muted-foreground ml-6 list-decimal space-y-1 text-sm">
+                  {selected.credentialHelp.steps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+              ) : null}
+              <div className="grid gap-3 sm:grid-cols-2">
+                {selected.requiredSecrets.map((secret) => (
+                  <div key={secret.env} className="space-y-1.5">
+                    <Label htmlFor={`new-${secret.env}`}>{secret.env}</Label>
+                    <Input
+                      id={`new-${secret.env}`}
+                      type="password"
+                      autoComplete="off"
+                      value={newSecrets[secret.env] ?? ""}
+                      onChange={(event) =>
+                        setNewSecrets((current) => ({
+                          ...current,
+                          [secret.env]: event.target.value,
+                        }))
+                      }
+                      placeholder={secret.description}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : selected?.credentialHelp ? (
+            <div className="bg-muted/40 flex items-start gap-2 rounded-lg border p-3">
+              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <div className="space-y-1 text-sm">
+                <p className="text-muted-foreground">{selected.credentialHelp.summary}</p>
+                <ol className="text-muted-foreground ml-4 list-decimal space-y-1">
+                  {selected.credentialHelp.steps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+              </div>
+            </div>
+          ) : null}
 
           <div className="space-y-2">
             {profiles.length === 0 ? (
               <p className="text-muted-foreground text-sm">No connections yet.</p>
             ) : (
               profiles.map((profile) => (
-                <div
+                <ConnectionRow
                   key={profile.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5"
-                >
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-2 text-sm font-medium">
-                      {profile.label}
-                      <Badge variant="outline">{profile.connector.label}</Badge>
-                    </p>
-                    <p className="text-muted-foreground text-xs">
-                      {profile.host ?? profile.mcpUrl ?? "local"}
-                      {profile.lastSyncAt
-                        ? ` · last synced ${new Date(profile.lastSyncAt).toLocaleString()} (${num(profile.lastSyncModules)} modules)`
-                        : " · never synced"}
-                    </p>
-                    {profile.missingSecrets.length > 0 ? (
-                      <p className="text-xs text-amber-600 dark:text-amber-400">
-                        needs {profile.missingSecrets.map((secret) => secret.env).join(", ")}
-                      </p>
-                    ) : null}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => void sync(profile)}
-                      disabled={busy === profile.id}
-                    >
-                      {busy === profile.id ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-                      Sync
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        void act(profile.id, async () => {
-                          await fetch(`/api/hub/connections?id=${encodeURIComponent(profile.id)}`, {
-                            method: "DELETE",
-                          });
-                          await reload();
-                        })
-                      }
-                    >
-                      <Trash2 />
-                    </Button>
-                  </div>
-                </div>
+                  profile={profile}
+                  busy={busy}
+                  onSync={() => void sync(profile)}
+                  onSaved={() => void reload()}
+                  act={act}
+                />
               ))
             )}
           </div>
@@ -283,6 +349,190 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
             </ul>
           </CardContent>
         </Card>
+      ) : null}
+    </div>
+  );
+}
+
+function ConnectionRow({
+  profile,
+  busy,
+  onSync,
+  onSaved,
+  act,
+}: {
+  profile: Profile;
+  busy: string | null;
+  onSync: () => void;
+  onSaved: () => void;
+  act: <T>(id: string, run: () => Promise<T>) => Promise<T | undefined>;
+}) {
+  const needsCredentials = profile.missingSecrets.length > 0;
+  const [open, setOpen] = useState(needsCredentials);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const help = profile.connector.credentialHelp;
+  const stored = profile.secrets.filter((secret) => secret.source === "stored");
+
+  async function save() {
+    await act(`${profile.id}-secrets`, async () => {
+      await postJson("/api/hub/connections", {
+        id: profile.id,
+        kind: profile.kind,
+        label: profile.label,
+        host: profile.host,
+        environment: profile.environment,
+        mcpUrl: profile.mcpUrl,
+        secrets: values,
+      });
+      setValues({});
+      onSaved();
+    });
+  }
+
+  return (
+    <div className="space-y-3 rounded-lg border px-3 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 text-sm font-medium">
+            {profile.label}
+            <Badge variant="outline">{profile.connector.label}</Badge>
+          </p>
+          <p className="text-muted-foreground text-xs">
+            {profile.host ?? profile.mcpUrl ?? "local"}
+            {profile.lastSyncAt
+              ? ` · last synced ${new Date(profile.lastSyncAt).toLocaleString()} (${num(profile.lastSyncModules)} modules)`
+              : " · never synced"}
+          </p>
+          {profile.secrets.length > 0 ? (
+            <p className="text-muted-foreground text-xs">
+              {profile.secrets
+                .map((secret) => `${secret.env} ${SOURCE_LABEL[secret.source]}`)
+                .join(" · ")}
+            </p>
+          ) : (
+            <p className="text-xs text-emerald-600 dark:text-emerald-400">needs no credential</p>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {profile.secrets.length > 0 ? (
+            <Button size="sm" variant="outline" onClick={() => setOpen((value) => !value)}>
+              <KeyRound />
+              {needsCredentials ? "Enter credentials" : "Credentials"}
+            </Button>
+          ) : null}
+          <Button
+            size="sm"
+            variant={needsCredentials ? "ghost" : "secondary"}
+            onClick={onSync}
+            disabled={busy === profile.id || needsCredentials}
+            title={
+              needsCredentials ? "Enter this connection's credentials first" : "Read this environment"
+            }
+          >
+            {busy === profile.id ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+            Sync
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() =>
+              void act(profile.id, async () => {
+                await fetch(`/api/hub/connections?id=${encodeURIComponent(profile.id)}`, {
+                  method: "DELETE",
+                });
+                onSaved();
+              })
+            }
+          >
+            <Trash2 />
+          </Button>
+        </div>
+      </div>
+
+      {open && profile.secrets.length > 0 ? (
+        <div className="bg-muted/40 space-y-3 rounded-md border p-3">
+          {help ? (
+            <div className="space-y-1.5 text-sm">
+              <p className="text-muted-foreground">{help.summary}</p>
+              <ol className="text-muted-foreground ml-4 list-decimal space-y-1">
+                {help.steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+              {help.url ? (
+                <a
+                  className="text-primary inline-flex items-center gap-1 font-medium hover:underline"
+                  href={help.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open that page <ExternalLink className="size-3.5" />
+                </a>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {profile.secrets.map((secret) => (
+              <div key={secret.env} className="space-y-1.5">
+                <Label htmlFor={`${profile.id}-${secret.env}`}>{secret.env}</Label>
+                <Input
+                  id={`${profile.id}-${secret.env}`}
+                  type="password"
+                  autoComplete="off"
+                  value={values[secret.env] ?? ""}
+                  onChange={(event) =>
+                    setValues((current) => ({ ...current, [secret.env]: event.target.value }))
+                  }
+                  placeholder={
+                    secret.source === "environment"
+                      ? "already set in the environment"
+                      : secret.source === "stored"
+                        ? "stored — type a new value to replace it"
+                        : secret.description
+                  }
+                  disabled={secret.source === "environment"}
+                />
+                <p className="text-muted-foreground text-xs">{secret.description}</p>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              onClick={() => void save()}
+              disabled={
+                busy === `${profile.id}-secrets` ||
+                Object.values(values).every((value) => value.trim().length === 0)
+              }
+            >
+              {busy === `${profile.id}-secrets` ? <Loader2 className="animate-spin" /> : <KeyRound />}
+              Save for later syncs
+            </Button>
+            {stored.length > 0 ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  void act(`${profile.id}-secrets`, async () => {
+                    await fetch(
+                      `/api/hub/connections?id=${encodeURIComponent(profile.id)}&scope=secrets`,
+                      { method: "DELETE" },
+                    );
+                    onSaved();
+                  })
+                }
+              >
+                <Trash2 />
+                Forget stored credentials
+              </Button>
+            ) : null}
+          </div>
+          <p className="text-muted-foreground text-xs">
+            These APIs authenticate as a service client, so there is no browser sign-in to cache. The
+            value is sent to this hub on your own machine, written owner-only outside the repository,
+            and never returned to the page again.
+          </p>
+        </div>
       ) : null}
     </div>
   );

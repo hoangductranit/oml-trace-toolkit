@@ -26,8 +26,8 @@ export async function POST(request: Request) {
     if (missing.length > 0) {
       return Response.json(
         {
-          error: `This connection needs ${missing.map((m) => m.env).join(", ")} in the environment.`,
-          hint: "Cloud Agents read secrets from the Cursor Dashboard (Cloud Agents > Secrets); locally, export them in the shell that starts the hub.",
+          error: `This connection still needs ${missing.map((m) => m.env).join(", ")}.`,
+          hint: "Type them into the connection's Credentials panel, which stores them locally for later syncs, or export them as environment variables in the shell that starts the hub. An environment variable always wins over a stored value.",
           missingSecrets: missing,
         },
         { status: 412 },

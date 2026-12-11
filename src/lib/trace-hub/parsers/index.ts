@@ -64,15 +64,21 @@ export function parseFile(buf: Buffer, opts: ParseFileOptions): ParseFileResult 
         app: opts.app,
         sourcePath: opts.fileName,
       });
-      return {
-        format,
-        modules: [parsed],
-        notes: [
-          `${opts.fileName}: ${(buf.length / 1024).toFixed(0)} KB, ` +
-            `${inspection.fragments.length} readable fragment(s)` +
-            (inspection.versionHint ? `, platform version ${inspection.versionHint}` : ""),
-        ],
-      };
+      const notes = [
+        `${opts.fileName}: ${(buf.length / 1024).toFixed(0)} KB, ` +
+          `${inspection.fragments.length} readable fragment(s)` +
+          (inspection.versionHint ? `, platform version ${inspection.versionHint}` : ""),
+      ];
+      if (inspection.fragments.length === 0) {
+        notes.push(
+          `${parsed.name} is now in the cache as a shell: its name, size, platform version and ` +
+            `digest are known, and the audit will not pretend it read the model.`,
+          `This module's fragments are encrypted, so a dropped .oml cannot give screens, logic, ` +
+            `SQL or JavaScript. Connect Service Studio's MCP server (O11) or the ODC APIs for those, ` +
+            `under "Connect an environment once" below.`,
+        );
+      }
+      return { format, modules: [parsed], notes };
     }
 
     case "zip": {

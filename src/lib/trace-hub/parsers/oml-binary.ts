@@ -42,18 +42,64 @@ export interface OmlInspection {
 }
 
 const ZLIB_HEADERS = [0x78_01, 0x78_5e, 0x78_9c, 0x78_da];
+const GZIP_HEADER = 0x1f_8b;
+
+/**
+ * A fragment stream is followed by the rest of the file, and it can itself be
+ * truncated, so a strict inflate fails on both. `Z_SYNC_FLUSH` returns whatever
+ * decoded cleanly and ignores what follows, which is the only way to read a
+ * stream out of the middle of a container whose layout is not published.
+ */
+const TOLERANT = { finishFlush: zlib.constants.Z_SYNC_FLUSH } as const;
 
 function tryInflate(buf: Buffer, offset: number): Buffer | undefined {
   const slice = buf.subarray(offset);
-  for (const fn of [zlib.inflateSync, zlib.inflateRawSync, zlib.gunzipSync]) {
+  const attempts = [
+    () => zlib.inflateSync(slice, TOLERANT),
+    () => zlib.gunzipSync(slice, TOLERANT),
+    () => zlib.inflateRawSync(slice, TOLERANT),
+  ];
+  for (const attempt of attempts) {
     try {
-      const out = fn(slice);
-      if (out.length > 0) return out;
+      const out = attempt();
+      if (out.length >= 32) return out;
     } catch {
       /* not a stream at this offset */
     }
   }
   return undefined;
+}
+
+/** Decodes as UTF-8, and as UTF-16LE when the bytes are clearly wide text. */
+function decodeText(buf: Buffer): string {
+  const utf8 = buf.toString("utf8");
+  if (utf8.includes("<")) return utf8;
+  const sample = buf.subarray(0, Math.min(buf.length, 256));
+  let zeros = 0;
+  for (let i = 1; i < sample.length; i += 2) if (sample[i] === 0) zeros += 1;
+  if (zeros > sample.length / 4) return buf.toString("utf16le");
+  return utf8;
+}
+
+/**
+ * Model text is sometimes base64 inside the container. A long base64 run that
+ * decodes to XML, or to a stream that inflates to XML, is worth following.
+ */
+function fromBase64Runs(strings: string[]): Buffer[] {
+  const out: Buffer[] = [];
+  for (const candidate of strings) {
+    if (candidate.length < 256 || !/^[A-Za-z0-9+/=]+$/.test(candidate)) continue;
+    const decoded = Buffer.from(candidate, "base64");
+    if (decoded.length < 32) continue;
+    const header = decoded.readUInt16BE(0);
+    if (ZLIB_HEADERS.includes(header) || header === GZIP_HEADER) {
+      const inflated = tryInflate(decoded, 0);
+      if (inflated) out.push(inflated);
+      continue;
+    }
+    if (decoded.includes("<")) out.push(decoded);
+  }
+  return out;
 }
 
 function printableStrings(buf: Buffer, min = 6, limit = 4000): string[] {
@@ -98,23 +144,36 @@ export function inspectOmlBinary(buf: Buffer): OmlInspection {
 
   // Fragment streams are zlib-framed; scan for frame headers and decode each one.
   const seen = new Set<string>();
-  for (let i = 3; i < buf.length - 2; i++) {
-    const header = buf.readUInt16BE(i);
-    if (!ZLIB_HEADERS.includes(header)) continue;
-    const decoded = tryInflate(buf, i);
-    if (!decoded || decoded.length < 32) continue;
-    const text = decoded.toString("utf8");
-    if (!looksLikeXml(text) && !text.includes("<")) continue;
-    for (const fragment of splitFragments(text, i)) {
+  let decodedBytes = 0;
+  const collect = (text: string, offset: number) => {
+    for (const fragment of splitFragments(text, offset)) {
       const key = `${fragment.name}:${fragment.text.length}`;
       if (seen.has(key)) continue;
       seen.add(key);
       fragments.push(fragment);
     }
+  };
+
+  for (let i = 3; i < buf.length - 2; i++) {
+    const header = buf.readUInt16BE(i);
+    if (!ZLIB_HEADERS.includes(header) && header !== GZIP_HEADER) continue;
+    const decoded = tryInflate(buf, i);
+    if (!decoded) continue;
+    decodedBytes += decoded.length;
+    const text = decodeText(decoded);
+    if (!looksLikeXml(text) && !text.includes("<")) continue;
+    collect(text, i);
     i += Math.max(1, Math.floor(decoded.length / 64));
   }
 
   const strings = printableStrings(buf).filter((s) => /[A-Za-z]{4}/.test(s));
+
+  if (fragments.length === 0) {
+    for (const decoded of fromBase64Runs(strings)) {
+      decodedBytes += decoded.length;
+      collect(decodeText(decoded), 0);
+    }
+  }
 
   if (!magicOk) {
     gaps.push({
@@ -127,9 +186,11 @@ export function inspectOmlBinary(buf: Buffer): OmlInspection {
     gaps.push({
       area: "model fragments",
       reason:
-        "no readable XML fragment could be decompressed; this module's fragments are encrypted or stored in a layout this reader does not decode",
+        decodedBytes > 0
+          ? `${decodedBytes} byte(s) decompressed but none of it was model XML, so this module's model is encrypted rather than only compressed`
+          : "nothing in the container decompressed, so this module's model is encrypted (OutSystems does not publish the layout, and the Forge components that expanded it were withdrawn)",
       remedy:
-        "Sync the module through Service Studio's MCP server (O11) or the ODC APIs, or import a generated-source package, to get screens, logic and embedded code.",
+        "Nothing inside the module can be audited from this file alone. For the full model, add a connection instead: Service Studio's MCP server for O11, which reads the modules you have open, or the ODC APIs for an ODC tenant. A LifeTime generated-source package also works where only code-level rules are needed.",
     });
   }
 

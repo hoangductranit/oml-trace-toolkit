@@ -72,6 +72,15 @@ export const serviceStudioConnector: Connector = {
   depth:
     "The deepest read available: the live model of every module open in Service Studio, including action flows, nodes, queries and embedded code.",
   requiredSecrets: [],
+  credentialHelp: {
+    summary:
+      "No credential at all. Service Studio is already signed in to your environment, and its MCP server runs on your own machine, so the hub reads the modules you have open.",
+    steps: [
+      "Open the modules you want read in Service Studio 11.",
+      "Turn on the MCP server under Tools, then MCP Server, and note the port it reports.",
+      "Add that address here, for example http://127.0.0.1:19000/mcp, and sync.",
+    ],
+  },
 
   async fetchPortfolio(profile: ConnectionProfile, ctx: ConnectorContext): Promise<ConnectorResult> {
     const notes: string[] = [];
@@ -226,6 +235,17 @@ export const lifeTimeConnector: Connector = {
       description: "LifeTime service account token with the Download Source Code permission",
     },
   ],
+  credentialHelp: {
+    summary:
+      "LifeTime's API authenticates with a service-account token, not with your own login, so there is no browser sign-in to cache. Generate the token once and paste it here.",
+    steps: [
+      "Open LifeTime and go to User Management, then Service Accounts.",
+      "Create a service account, or open an existing one.",
+      "Give it at least Download Source Code on the applications you want read.",
+      "Copy the token it shows and paste it below.",
+    ],
+    url: ({ host }) => (host ? `https://${host}/lifetime/ServiceAccounts.aspx` : undefined),
+  },
 
   async fetchPortfolio(profile: ConnectionProfile, ctx: ConnectorContext): Promise<ConnectorResult> {
     const notes: string[] = [];
@@ -313,6 +333,16 @@ export const serviceCenterConnector: Connector = {
     { env: "SERVICE_CENTER_USER", description: "Service Center user with access to the modules" },
     { env: "SERVICE_CENTER_PASSWORD", description: "That user's password" },
   ],
+  credentialHelp: {
+    summary:
+      "Service Center takes the same user name and password you type into its own login page. It is plain HTTP basic auth, so there is no sign-in page to cache a session from.",
+    steps: [
+      "Use a Service Center user that can see the modules, ideally a read-only one.",
+      "Paste the user name and password below.",
+      "Remember that a `.oml` read this way is encrypted, so expect module identity plus gaps rather than full logic.",
+    ],
+    url: ({ host }) => (host ? `https://${host}/ServiceCenter` : undefined),
+  },
 
   async fetchPortfolio(profile: ConnectionProfile, ctx: ConnectorContext): Promise<ConnectorResult> {
     const notes: string[] = [];
