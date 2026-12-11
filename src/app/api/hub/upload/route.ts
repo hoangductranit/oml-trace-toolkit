@@ -34,7 +34,9 @@ export async function POST(request: Request) {
 
     // Dropped files are ODC assets unless the caller says otherwise; a
     // traditional OutSystems 11 module is read through Service Studio instead.
-    const allowTraditional = form.get("allowTraditional") === "1";
+    // Declaring the platform is itself the decision: ODC means take my word for
+    // it, O11 means import it as a shell knowing what the file cannot give.
+    const allowTraditional = form.get("allowTraditional") === "1" || platform === "O11";
 
     const modules: OmlModule[] = existing ? [...existing.modules] : [];
     const notes: string[] = [];

@@ -50,6 +50,7 @@ const ODC_TOKENS = [
   "OutSystems Developer Cloud",
   "outsystems.dev",
   "ODCStudio",
+  "ODC Studio",
   "AgentDefinition",
   "AIModelConnection",
   "KnowledgeBase",
@@ -57,17 +58,35 @@ const ODC_TOKENS = [
   "WidgetLibrary",
   "ExtensionLibrary",
   "MobileLibrary",
+  "AssetType",
+  "assetKey",
 ];
 
+/**
+ * Markers only OutSystems 11 has. Service Center and LifeTime are O11's own
+ * consoles, RichWidgets and OutSystemsUIWeb are O11-only libraries, and a
+ * traditional web module's own element names (WebScreen, WebBlock) exist in no
+ * ODC asset.
+ */
 const O11_TOKENS = [
-  "eSpace",
-  "ESpaceName",
   "ServiceCenter",
   "LifeTime",
   "RichWidgets",
   "OutSystemsUIWeb",
-  "WebFlow",
+  "WebScreen",
+  "WebBlock",
+  "ExtensionReference",
 ];
+
+/**
+ * Names both platforms use, so finding one proves nothing.
+ *
+ * `eSpace` is the first thing you see in any OML of either platform: ODC's model
+ * descends from the same metamodel, so its files say `eSpace` too. Treating that
+ * as an OutSystems 11 marker is what made an ODC asset come back as
+ * "traditional", so these are kept apart and reported as what they are.
+ */
+const SHARED_TOKENS = ["eSpace", "ESpaceName", "WebFlow", "MainFlow", "Entity", "Screen"];
 
 const AGENTIC_TOKENS = ["AgentDefinition", "AIModelConnection", "KnowledgeBase", "AgentTool"];
 const MOBILE_TOKENS = ["MobileApp", "NativeShell", "CordovaPlugin", "MobilePlatform", "PWA"];
@@ -115,25 +134,22 @@ export function odcAssetKindFromType(type: string | undefined, name: string): Od
 /**
  * Reads the platform out of a module export.
  *
- * OutSystems 11 stamps the 11.x platform series into the container header, which
- * is the one unambiguous signal either format carries. Everything else is a
- * token found in the readable part of the file, and when nothing is found the
- * verdict is `Unknown` — an ODC asset whose header says nothing is not promoted
- * to ODC on hope.
+ * Only a marker that one platform has and the other cannot settles this. A
+ * version in the 11.x series is *not* one of them: ODC's OML descends from the
+ * same model, so an ODC asset's container can report a number from that series
+ * too, and calling such a file "traditional" on that alone is wrong. So the
+ * version is reported as supporting evidence and never decides on its own, and
+ * when nothing decisive is there the answer is `Unknown` — which is a refusal
+ * that says "I cannot prove this", not "this is OutSystems 11".
  */
 export function classifyOml(inspection: OmlInspection, name: string): PlatformVerdict {
   const evidence: string[] = [];
   const text = haystack(inspection);
 
-  if (inspection.versionHint && /^11\./.test(inspection.versionHint)) {
-    evidence.push(
-      `the container header reports platform version ${inspection.versionHint}, and the 11.x series is OutSystems 11`,
-    );
-    return { platform: "O11", evidence };
-  }
-
   const odcHits = found(text, ODC_TOKENS);
   const o11Hits = found(text, O11_TOKENS);
+  const sharedHits = found(text, SHARED_TOKENS);
+  const version = inspection.versionHint;
 
   if (odcHits.length > 0 && o11Hits.length === 0) {
     evidence.push(`the file carries ODC-only markers (${odcHits.slice(0, 3).join(", ")})`);
@@ -142,22 +158,37 @@ export function classifyOml(inspection: OmlInspection, name: string): PlatformVe
     return { platform: "ODC", assetKind: kind, evidence };
   }
 
-  if (o11Hits.length > 0) {
-    evidence.push(`the file carries OutSystems 11 markers (${o11Hits.slice(0, 3).join(", ")})`);
+  if (o11Hits.length > 0 && odcHits.length === 0) {
+    evidence.push(
+      `the file carries markers only OutSystems 11 has (${o11Hits.slice(0, 3).join(", ")})`,
+    );
+    if (version) evidence.push(`its container header reports platform version ${version}`);
     return { platform: "O11", evidence };
   }
 
-  if (odcHits.length > 0) {
+  if (odcHits.length > 0 && o11Hits.length > 0) {
     evidence.push(
-      `the file carries both ODC markers (${odcHits.slice(0, 2).join(", ")}) and OutSystems 11 markers (${o11Hits.slice(0, 2).join(", ")})`,
+      `the file carries ODC markers (${odcHits.slice(0, 2).join(", ")}) and OutSystems 11 markers ` +
+        `(${o11Hits.slice(0, 2).join(", ")}) at once, so neither is proved`,
     );
     return { platform: "Unknown", evidence };
   }
 
+  // Nothing decisive. Say exactly what was there instead of picking a platform.
   evidence.push(
     inspection.fragments.length === 0
-      ? "the model is encrypted and the readable header names neither platform"
-      : "nothing in the readable part of the file names either platform",
+      ? "the model is encrypted, so there is nothing readable in it to name a platform"
+      : "nothing in the readable part of the file is specific to either platform",
   );
+  if (sharedHits.length > 0) {
+    evidence.push(
+      `it does carry ${sharedHits.slice(0, 3).join(", ")}, which both ODC and OutSystems 11 use`,
+    );
+  }
+  if (version) {
+    evidence.push(
+      `its container header reports version ${version}, which the two platforms share a model series for`,
+    );
+  }
   return { platform: "Unknown", evidence };
 }

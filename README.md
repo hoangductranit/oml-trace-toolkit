@@ -176,9 +176,25 @@ A file that reads as a traditional OutSystems 11 module is refused, and so is on
 cannot be proved. That is not a rule for its own sake: an O11 `.oml` is encrypted, so importing it
 buys a shell and no screens, flows, queries or JavaScript, while Service Studio's MCP server reads
 the same module properly and needs no credential. The refusal names the module, the evidence and
-that alternative. To take it anyway, as a shell with its gaps recorded, turn on *Also accept
-OutSystems 11 files* in the Sync tab, or pass `--allow-o11` to `hub import`. A hub snapshot is the
-hub's own model and is never refused.
+that alternative. To take it anyway, as a shell with its gaps recorded, set *These files are* to
+*OutSystems 11 modules* in the Sync tab, or pass `--platform O11` to `hub import`. A hub snapshot is
+the hub's own model and is never refused.
+
+Only a marker that one platform has and the other cannot settles which platform a file came from.
+A version in the 11.x series is not one: ODC's OML descends from the same model series, and so does
+the word `eSpace` that opens every OML of either platform — judging on those is how an ODC asset ends
+up labelled "traditional". So the hub decides on OutSystems 11-only markers (Service Center, LifeTime,
+RichWidgets, `WebScreen`) or ODC-only markers (`outsystems.dev`, ODC Studio, `AgentDefinition`,
+`LowCodeLibrary`), reports the version and the shared names as supporting evidence, and when neither
+side is proved says exactly that — "I cannot prove it" rather than "it is OutSystems 11". An
+encrypted `.oml` usually falls in that case, whichever platform it is from.
+
+You can settle it yourself. **These files are** in the import card takes `ODC assets` or
+`OutSystems 11 modules`, and your word wins over the file, with both the declaration and what the file
+would have said on its own recorded as the verdict's evidence. `hub import <file> --platform ODC` does
+the same from a terminal, and `hub inspect <file>` says what a file is, and why, without importing it:
+container, version in the header, how many fragments could be read, and the markers the verdict rests
+on.
 
 One honest limit on dropped files: a modern `.oml` has an encrypted model, not merely a compressed
 one. The hub reads the container, recovers any fragment that is only compressed, and reports the rest
@@ -276,7 +292,7 @@ plane, and costs nothing.
 ```bash
 npm run typecheck
 npm run lint
-npm test          # 139 tests: parsers, cache, graph, audit, investigator, sign-in, CLI
+npm test          # 145 tests: parsers, cache, graph, audit, investigator, sign-in, CLI
 npm run build
 ```
 

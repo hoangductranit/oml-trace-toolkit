@@ -20,11 +20,41 @@ const odcBody =
   '<Module xmlns="http://www.outsystems.com/" Origin="ODCStudio">' +
   "<AgentDefinition Name=\"ClaimTriage\"/><AIModelConnection Name=\"Sonnet\"/></Module>";
 
+const o11Body =
+  '<eSpace xmlns="http://www.outsystems.com/"><ExtensionReference Name="RichWidgets"/>' +
+  '<WebScreen Name="Home"/></eSpace>';
+
+const sharedBody = '<eSpace Name="Thing"><WebFlow Name="MainFlow"/><Entity Name="Claim"/></eSpace>';
+
 describe("telling an ODC asset from a traditional module", () => {
-  it("calls an 11.x platform version a traditional OutSystems 11 module", () => {
-    const verdict = classifyOml(inspectOmlBinary(oml({ version: "11.0.415.100" })), "CareerSense_CW");
-    expect(verdict.platform).toBe("O11");
+  it("does not call a file OutSystems 11 just because its header reports an 11.x version", () => {
+    // ODC's OML descends from the same model series, so this number names no
+    // platform. Calling it traditional is the bug this guards.
+    const verdict = classifyOml(inspectOmlBinary(oml({ version: "11.0.415.100" })), "MyOdcApp");
+    expect(verdict.platform).toBe("Unknown");
     expect(verdict.evidence.join(" ")).toContain("11.0.415.100");
+    expect(verdict.evidence.join(" ")).toContain("share a model series");
+  });
+
+  it("does not call a file OutSystems 11 for saying eSpace, which both platforms say", () => {
+    const verdict = classifyOml(inspectOmlBinary(oml({ body: sharedBody })), "MyOdcApp");
+    expect(verdict.platform).toBe("Unknown");
+    expect(verdict.evidence.join(" ")).toMatch(/both ODC and OutSystems 11 use/);
+  });
+
+  it("calls a file OutSystems 11 on markers only OutSystems 11 has", () => {
+    const verdict = classifyOml(inspectOmlBinary(oml({ body: o11Body })), "CareerSense_CW");
+    expect(verdict.platform).toBe("O11");
+    expect(verdict.evidence.join(" ")).toMatch(/RichWidgets|WebScreen|ExtensionReference/);
+  });
+
+  it("will not pick a side when a file carries markers of both", () => {
+    const verdict = classifyOml(
+      inspectOmlBinary(oml({ body: `${odcBody}${o11Body}` })),
+      "Confusing",
+    );
+    expect(verdict.platform).toBe("Unknown");
+    expect(verdict.evidence.join(" ")).toContain("at once");
   });
 
   it("calls a file with ODC-only markers an ODC asset and names its kind", () => {
@@ -73,13 +103,42 @@ describe("what a dropped file is allowed to add", () => {
     expect(decision.accepted[0].platform).toBe("ODC");
   });
 
-  it("refuses a traditional OutSystems 11 module and says why", () => {
-    const parsed = parseFile(oml({ version: "11.0.415.100" }), { fileName: "CareerSense_CW.oml" });
+  it("refuses an OutSystems 11 module and says why", () => {
+    const parsed = parseFile(oml({ body: o11Body }), { fileName: "CareerSense_CW.oml" });
     const decision = applyImportPolicy(parsed);
     expect(decision.accepted).toEqual([]);
     expect(decision.rejected[0].platform).toBe("O11");
-    expect(decision.rejected[0].reason).toContain("traditional OutSystems 11 module");
+    expect(decision.rejected[0].reason).toContain("reads as an OutSystems 11 module");
     expect(decision.notes.join(" ")).toContain("Service Studio");
+  });
+
+  it("says it cannot prove an unreadable file, rather than calling it OutSystems 11", () => {
+    const parsed = parseFile(oml({ version: "11.0.415.100" }), { fileName: "MyOdcApp.oml" });
+    const decision = applyImportPolicy(parsed);
+    expect(decision.rejected[0].platform).toBe("Unknown");
+    expect(decision.rejected[0].reason).toContain("does not say which platform it is from");
+    expect(decision.rejected[0].reason).not.toContain("is an OutSystems 11 module");
+    expect(decision.notes.join(" ")).toContain("set \"These files are\" to ODC");
+  });
+
+  it("takes your word that an unprovable file is an ODC asset", () => {
+    const parsed = parseFile(oml({ version: "11.0.415.100" }), {
+      fileName: "ClaimsPortal.oml",
+      platform: "ODC",
+    });
+    const decision = applyImportPolicy(parsed);
+    expect(decision.rejected).toEqual([]);
+    expect(decision.accepted[0].platform).toBe("ODC");
+    expect(decision.accepted[0].kind).toBe("ODCApp");
+    expect(decision.accepted[0].layer).toBe("App");
+    const verdict = parsed.verdicts[0].verdict;
+    expect(verdict.evidence[0]).toContain("you told the hub");
+    expect(verdict.evidence[1]).toContain("unprovable");
+  });
+
+  it("declaring ODC on a library file reads its kind from the name", () => {
+    const parsed = parseFile(oml({}), { fileName: "ClaimsShared_LIB.oml", platform: "ODC" });
+    expect(applyImportPolicy(parsed).accepted[0].kind).toBe("ODCLibrary");
   });
 
   it("refuses a file whose platform cannot be proved", () => {
@@ -95,7 +154,7 @@ describe("what a dropped file is allowed to add", () => {
   });
 
   it("takes the OutSystems 11 module when the import is told to", () => {
-    const parsed = parseFile(oml({ version: "11.0.415.100" }), { fileName: "CareerSense_CW.oml" });
+    const parsed = parseFile(oml({ body: o11Body }), { fileName: "CareerSense_CW.oml" });
     const decision = applyImportPolicy(parsed, { allowTraditional: true });
     expect(decision.accepted.map((mod) => mod.name)).toEqual(["CareerSense_CW"]);
     expect(decision.rejected).toEqual([]);

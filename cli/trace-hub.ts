@@ -35,6 +35,8 @@ import { analyzePortfolio, RULE_CATALOG, rulesByCategory } from "../src/lib/trac
 import { investigate } from "../src/lib/trace-hub/investigator";
 import { buildGraph, entryPaths, refKey } from "../src/lib/trace-hub/graph";
 import { applyImportPolicy, parseFile } from "../src/lib/trace-hub/parsers";
+import { inspectOmlBinary } from "../src/lib/trace-hub/parsers/oml-binary";
+import { ODC_ASSET_LABEL, classifyOml } from "../src/lib/trace-hub/parsers/platform-detect";
 import { normalizePortfolio } from "../src/lib/trace-hub/model";
 import {
   CONNECTORS,
@@ -161,6 +163,62 @@ function cmdSeed(args: Args): void {
   out("Open the hub with `npm run dev`, or ask it something with `npm run hub -- investigate \"...\"`.");
 }
 
+/**
+ * Says what a file is, and why, without importing it.
+ *
+ * This exists because "it said my ODC file was traditional" has to be
+ * answerable with facts: the container header, the version it reports, how much
+ * of the model could be read, and which markers the verdict was reached on.
+ */
+function cmdInspect(args: Args): void {
+  const file = args.positional[0];
+  if (!file) fail("Name the file to inspect.", "hub inspect MyApp.oml");
+
+  const buf = fs.readFileSync(file);
+  const name = path.basename(file).replace(/\.oml$/i, "");
+  const inspection = inspectOmlBinary(buf);
+  const verdict = classifyOml(inspection, name);
+
+  if (asJson(args.flags)) {
+    return out(
+      JSON.stringify(
+        {
+          file,
+          bytes: inspection.byteLength,
+          magicOk: inspection.magicOk,
+          versionHint: inspection.versionHint,
+          headerText: inspection.headerText,
+          readableFragments: inspection.fragments.map((fragment) => fragment.name),
+          verdict,
+        },
+        null,
+        2,
+      ),
+    );
+  }
+
+  out(`${file} — ${(inspection.byteLength / 1024).toFixed(0)} KB`);
+  out(`OML container      ${inspection.magicOk ? "yes" : "no, this is not an .oml"}`);
+  out(`Version in header  ${inspection.versionHint ?? "none"}`);
+  out(`Readable fragments ${inspection.fragments.length}`);
+  if (inspection.headerText) out(`Header text        ${inspection.headerText.slice(0, 200)}`);
+  out();
+  out(
+    `Verdict            ${
+      verdict.platform === "ODC"
+        ? `ODC ${ODC_ASSET_LABEL[verdict.assetKind ?? "ODCApp"]}`
+        : verdict.platform === "O11"
+          ? "OutSystems 11"
+          : "cannot be proved either way"
+    }`,
+  );
+  for (const line of verdict.evidence) out(`  · ${line}`);
+  if (verdict.platform !== "ODC") {
+    out();
+    out("If you know this is an ODC asset, import it with --platform ODC and your word settles it.");
+  }
+}
+
 function cmdImport(args: Args): void {
   const files = args.positional;
   if (files.length === 0) {
@@ -173,14 +231,22 @@ function cmdImport(args: Args): void {
   const modules = existing ? [...existing.modules] : [];
   const notes: string[] = [];
   const rejected: { module: string; reason: string }[] = [];
-  const allowTraditional = args.flags["allow-o11"] === true;
+  const declaredRaw = (args.flags.platform as string | undefined)?.toUpperCase();
+  if (declaredRaw && declaredRaw !== "ODC" && declaredRaw !== "O11") {
+    fail(`--platform takes ODC or O11, not ${declaredRaw}.`);
+  }
+  const declared = declaredRaw as "ODC" | "O11" | undefined;
+  const allowTraditional = args.flags["allow-o11"] === true || declared === "O11";
 
   for (const file of files) {
     if (!fs.existsSync(file)) {
       notes.push(`${file}: not found.`);
       continue;
     }
-    const parsed = parseFile(fs.readFileSync(file), { fileName: path.basename(file) });
+    const parsed = parseFile(fs.readFileSync(file), {
+      fileName: path.basename(file),
+      platform: declared,
+    });
     notes.push(...parsed.notes);
     const decision = applyImportPolicy(parsed, { allowTraditional });
     notes.push(...decision.notes, ...decision.rejected.map((entry) => entry.reason));
@@ -914,7 +980,8 @@ function cmdHelp(): void {
   out();
   out("Filling the cache:");
   out("  seed                            load the demo portfolio");
-  out("  import <file>... [--allow-o11]  .oml, .oap, .osp, .zip, model XML or snapshot JSON");
+  out("  inspect <file>                  what a file is and why, without importing it");
+  out("  import <file>... [--platform ODC]  .oml, .oap, .osp, .zip, model XML or snapshot JSON");
   out("  connect --kind <connector>      save a connection");
   out("  signin <connection>             sign in through the browser; no key or secret");
   out("                                  (--paste when the browser is on another machine)");
@@ -939,6 +1006,9 @@ async function main(): Promise<void> {
         break;
       case "seed":
         cmdSeed(args);
+        break;
+      case "inspect":
+        cmdInspect(args);
         break;
       case "import":
         cmdImport(args);

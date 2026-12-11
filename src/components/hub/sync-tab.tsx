@@ -78,6 +78,9 @@ interface Profile {
   signInState?: SignInState;
 }
 
+/** What the person says these files are, when the file itself cannot prove it. */
+type DeclaredPlatform = "auto" | "ODC" | "O11";
+
 const SOURCE_LABEL: Record<SecretStatus["source"], string> = {
   environment: "from the environment",
   stored: "stored on this machine",
@@ -97,7 +100,7 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
   const [host, setHost] = useState("");
   const [label, setLabel] = useState("");
   const [newSecrets, setNewSecrets] = useState<Record<string, string>>({});
-  const [allowTraditional, setAllowTraditional] = useState(false);
+  const [declared, setDeclared] = useState<DeclaredPlatform>("auto");
   const [confirmClear, setConfirmClear] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
@@ -243,7 +246,7 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
   async function upload(files: FileList) {
     const form = new FormData();
     for (const file of files) form.append("files", file);
-    if (allowTraditional) form.append("allowTraditional", "1");
+    if (declared !== "auto") form.append("platform", declared);
     const result = await act("upload", () =>
       postForm<{
         notes: string[];
@@ -315,19 +318,28 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
               Choose files
             </Button>
           </div>
-          <label className="text-muted-foreground flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="border-input mt-0.5 size-4 rounded"
-              checked={allowTraditional}
-              onChange={(event) => setAllowTraditional(event.target.checked)}
-            />
-            <span>
-              Also accept OutSystems 11 files, and files whose platform cannot be proved. They land as
-              shells with their gaps recorded, so the audit never claims to have read logic it could
-              not see.
-            </span>
-          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <Label htmlFor="declared-platform" className="shrink-0">
+              These files are
+            </Label>
+            <select
+              id="declared-platform"
+              value={declared}
+              onChange={(event) => setDeclared(event.target.value as DeclaredPlatform)}
+              className="border-input bg-background h-9 rounded-md border px-3 text-sm"
+            >
+              <option value="auto">whatever the file proves it is</option>
+              <option value="ODC">ODC assets — take my word for it</option>
+              <option value="O11">OutSystems 11 modules — import as shells</option>
+            </select>
+          </div>
+          <p className="text-muted-foreground text-sm">
+            {declared === "auto"
+              ? "Only a marker one platform has and the other cannot settles it. An encrypted .oml often carries none, and then the file is refused as unprovable — which is not the same as calling it OutSystems 11."
+              : declared === "ODC"
+                ? "Your word settles it: the file is imported as an ODC asset, and its kind is read from its markers and name. An encrypted .oml still lands as a shell, so sync the tenant for a real inventory."
+                : "Imported as OutSystems 11 shells with their gaps recorded, so the audit never claims to have read logic it could not see."}
+          </p>
         </CardContent>
       </Card>
 

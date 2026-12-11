@@ -200,7 +200,9 @@ export function inspectOmlBinary(buf: Buffer): OmlInspection {
     digest,
     headerText,
     versionHint,
-    platformHint: versionHint?.startsWith("11.") ? "O11" : undefined,
+    // Deliberately not derived from the version: both platforms share that
+    // model series, so the number names no platform. Only classifyOml decides.
+    platformHint: undefined,
     fragments,
     strings,
     gaps,

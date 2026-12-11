@@ -6,7 +6,12 @@ import { parsePackageZip } from "./package-zip";
 import { parseOutDocXml } from "./outdoc-xml";
 import { parseSnapshot } from "./snapshot";
 import { looksLikeXml } from "./xml";
-import { ODC_ASSET_LABEL, classifyOml, type PlatformVerdict } from "./platform-detect";
+import {
+  ODC_ASSET_LABEL,
+  classifyOml,
+  odcAssetKind,
+  type PlatformVerdict,
+} from "./platform-detect";
 
 export * from "./zip";
 export * from "./xml";
@@ -101,18 +106,30 @@ export function applyImportPolicy(
       platform,
       reason:
         platform === "O11"
-          ? `${mod.name} is a traditional OutSystems 11 module (${why}), so it was not imported.`
-          : `${mod.name} could not be proved to be an ODC asset (${why}), so it was not imported.`,
+          ? `${mod.name} reads as an OutSystems 11 module (${why}), so it was not imported.`
+          : `${mod.name} does not say which platform it is from (${why}), so it was not imported — ` +
+            `this is "I cannot prove it", not "it is OutSystems 11".`,
     });
   }
 
   if (rejected.length > 0) {
+    const unprovable = rejected.some((entry) => entry.platform !== "O11");
     notes.push(
       "Dropped files are taken as ODC assets: an app (web or mobile), an agentic app, a library or " +
         "a mobile library. For an OutSystems 11 module, connect Service Studio's MCP server, which " +
         "reads its screens, flows and queries properly, instead of a .oml the platform encrypts.",
-      'To import it anyway, as a shell with its gaps recorded, turn on "Also accept OutSystems 11 files".',
     );
+    if (unprovable) {
+      notes.push(
+        'If you know it is an ODC asset, set "These files are" to ODC and drop it again: your word ' +
+          "settles it and the file is imported for what it is. An encrypted .oml still gives only a " +
+          "shell either way, so for a real ODC inventory sign in to the tenant and sync instead.",
+      );
+    } else {
+      notes.push(
+        'To import it anyway, as a shell with its gaps recorded, set "These files are" to OutSystems 11.',
+      );
+    }
   }
 
   return { accepted, rejected, notes };
@@ -129,7 +146,24 @@ export function parseFile(buf: Buffer, opts: ParseFileOptions): ParseFileResult 
     case "oml": {
       const inspection = inspectOmlBinary(buf);
       const name = path.basename(opts.fileName).replace(/\.oml$/i, "");
-      const verdict = classifyOml(inspection, name);
+      const read = classifyOml(inspection, name);
+      // You know what you exported, and an encrypted file often cannot prove it
+      // either way, so a declared platform is evidence and it wins.
+      const verdict: PlatformVerdict = opts.platform
+        ? {
+            platform: opts.platform,
+            assetKind:
+              opts.platform === "ODC"
+                ? (read.assetKind ?? odcAssetKind(name, inspection.headerText ?? ""))
+                : undefined,
+            evidence: [
+              `you told the hub this file is ${opts.platform === "ODC" ? "an ODC asset" : "an OutSystems 11 module"}`,
+              `read on its own it would have been ${
+                read.platform === "Unknown" ? "unprovable" : read.platform
+              }: ${read.evidence.join("; ")}`,
+            ],
+          }
+        : read;
       const parsed = parseOmlBinary(buf, {
         name,
         platform: opts.platform ?? (verdict.platform === "Unknown" ? undefined : verdict.platform),
