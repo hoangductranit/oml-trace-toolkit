@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import type { ExtractionGap, ModuleKind, OmlModule, Platform } from "../types";
 import { looksLikeXml } from "./xml";
+import { readZip } from "./zip";
 import { emptyModule, inferKindFromName, inferLayerFromName, odcLayerFor } from "./module-shell";
 import { buildModuleFromFragments } from "./oml-fragments";
 
@@ -68,6 +69,60 @@ function tryInflate(buf: Buffer, offset: number): Buffer | undefined {
     }
   }
   return undefined;
+}
+
+/**
+ * Raw deflate carries no header, so it cannot be found by scanning for one.
+ *
+ * This matters because .NET's own `DeflateStream` writes raw deflate, and a
+ * container written with it looks encrypted to a reader that only looks for the
+ * zlib and gzip magic. These are the offsets worth trying: the whole start of
+ * the file, every 4-byte aligned position after it, and the byte just past each
+ * run of printable text, since a stored name is usually followed by its stream.
+ */
+function rawDeflateCandidates(buf: Buffer, limit = 40_000): number[] {
+  const offsets = new Set<number>();
+  const head = Math.min(buf.length, 64 * 1024);
+  for (let i = 3; i < head; i++) offsets.add(i);
+
+  for (let i = head; i < buf.length - 8 && offsets.size < limit; i += 4) offsets.add(i);
+
+  let run = 0;
+  for (let i = 0; i < buf.length && offsets.size < limit; i++) {
+    const byte = buf[i];
+    const printable = byte >= 0x20 && byte <= 0x7e;
+    if (printable) {
+      run += 1;
+      continue;
+    }
+    if (run >= 4) {
+      for (const step of [0, 1, 2, 4, 5]) offsets.add(i + step);
+    }
+    run = 0;
+  }
+  return [...offsets].filter((offset) => offset > 2 && offset < buf.length - 8).slice(0, limit);
+}
+
+/**
+ * Shannon entropy in bits per byte.
+ *
+ * Above about 7.5 the bytes are indistinguishable from random, which is what
+ * encryption and already-compressed data both look like; well below it, the
+ * payload is structured and a reader that found nothing has missed something.
+ * Reporting this is the difference between "your model is encrypted" and "I
+ * could not read it", and only one of those is honest without measuring.
+ */
+function entropyBitsPerByte(buf: Buffer): number {
+  if (buf.length === 0) return 0;
+  const counts = new Uint32Array(256);
+  for (const byte of buf) counts[byte] += 1;
+  let bits = 0;
+  for (const count of counts) {
+    if (count === 0) continue;
+    const p = count / buf.length;
+    bits -= p * Math.log2(p);
+  }
+  return bits;
 }
 
 /** Decodes as UTF-8, and as UTF-16LE when the bytes are clearly wide text. */
@@ -175,6 +230,38 @@ export function inspectOmlBinary(buf: Buffer): OmlInspection {
     }
   }
 
+  // A header-less deflate stream is invisible to the scan above, so try the
+  // positions one could start at before concluding the model is encrypted.
+  if (fragments.length === 0) {
+    for (const offset of rawDeflateCandidates(buf)) {
+      let decoded: Buffer;
+      try {
+        decoded = zlib.inflateRawSync(buf.subarray(offset), TOLERANT);
+      } catch {
+        continue;
+      }
+      if (decoded.length < 64) continue;
+      const text = decodeText(decoded);
+      if (!text.includes("<")) continue;
+      decodedBytes += decoded.length;
+      collect(text, offset);
+      if (fragments.length > 0) break;
+    }
+  }
+
+  // Some exports are a zip that starts past the header rather than at byte 0.
+  if (fragments.length === 0) {
+    const pk = buf.indexOf("PK\u0003\u0004", 3, "latin1");
+    if (pk > 0) {
+      for (const entry of readZip(buf.subarray(pk))) {
+        const text = decodeText(entry.buffer);
+        if (!text.includes("<")) continue;
+        decodedBytes += entry.buffer.length;
+        collect(text, pk);
+      }
+    }
+  }
+
   if (!magicOk) {
     gaps.push({
       area: "file header",
@@ -183,14 +270,31 @@ export function inspectOmlBinary(buf: Buffer): OmlInspection {
     });
   }
   if (fragments.length === 0) {
+    // Say what the bytes look like, not just that reading failed. The payload is
+    // everything past the plaintext header, and its entropy separates "this is
+    // encrypted" from "this is structured and the reader missed it".
+    const payload = buf.subarray(Math.min(buf.length, 512));
+    const entropy = entropyBitsPerByte(payload);
+    const aligned = payload.length % 16 === 0;
+    const measured =
+      `zlib, gzip, raw deflate at ${rawDeflateCandidates(buf).length} candidate offsets, an ` +
+      `embedded zip and base64 runs were all tried; the payload measures ` +
+      `${entropy.toFixed(2)} bits of entropy per byte` +
+      (aligned ? ", and its length is a multiple of 16" : "");
+
     gaps.push({
       area: "model fragments",
       reason:
         decodedBytes > 0
-          ? `${decodedBytes} byte(s) decompressed but none of it was model XML, so this module's model is encrypted rather than only compressed`
-          : "nothing in the container decompressed, so this module's model is encrypted (OutSystems does not publish the layout, and the Forge components that expanded it were withdrawn)",
+          ? `${decodedBytes} byte(s) decompressed but none of it was model XML (${measured}), so the model itself is encrypted rather than only compressed`
+          : entropy > 7.5
+            ? `the model is encrypted: ${measured}, which is indistinguishable from random, and OutSystems does not publish the layout or a key`
+            : `nothing in the container could be expanded, and the payload does not look encrypted (${measured}), so this may be a container layout this reader does not know yet`,
       remedy:
-        "Nothing inside the module can be audited from this file alone. For the full model, add a connection instead: Service Studio's MCP server for O11, which reads the modules you have open, or the ODC APIs for an ODC tenant. A LifeTime generated-source package also works where only code-level rules are needed.",
+        (entropy > 7.5
+          ? "No tool can read this file without the platform's key, in any language. "
+          : "Run `python3 tools/oml_probe.py <file>` (or `hub probe <file>`) first: it pulls the container apart and reports every stream it can find, which is what the reader needs to learn this layout. ") +
+        "For the full model, add a connection instead: Service Studio's MCP server for O11, which reads the modules you have open, or sign in to an ODC tenant and sync. A LifeTime generated-source package also works where only code-level rules are needed.",
     });
   }
 

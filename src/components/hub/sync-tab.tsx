@@ -277,10 +277,15 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
             <code>.oap</code>, <code>.osp</code>, <code>.zip</code>), generated source, model XML, or a
             hub snapshot. Files are parsed in memory and only the extracted model is cached.
             <br />
-            A dropped file is taken as an <strong>ODC asset</strong> — an app (web or mobile), an
-            agentic app, a library or a mobile library. A traditional OutSystems 11 module is refused,
-            because its <code>.oml</code> is encrypted: read it through Service Studio&apos;s MCP
-            server instead, which gives the screens, flows and queries the file cannot.
+            Only <strong>ODC assets</strong> are imported — an app (web or mobile), an agentic app, a
+            library or a mobile library. An OutSystems 11 module is refused, because its{" "}
+            <code>.oml</code> is encrypted: read it through Service Studio&apos;s MCP server instead,
+            which gives the screens, flows and queries the file cannot. Where the file proves neither
+            platform, set <em>These files are</em> below and your word settles it.
+            <br />
+            If nothing readable comes out, the container is probed and the result appears under{" "}
+            <em>What happened</em>: either the stream the model sits in, or the measurement that says
+            it is encrypted.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -627,7 +632,10 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
           <CardContent>
             <ul className="text-muted-foreground space-y-1 font-mono text-xs">
               {log.map((line, index) => (
-                <li key={`${index}-${line}`}>{line}</li>
+                // The probe indents its detail lines, and HTML would eat that.
+                <li key={`${index}-${line}`} className={line.startsWith("  ") ? "pl-4" : undefined}>
+                  {line.trimStart()}
+                </li>
               ))}
             </ul>
           </CardContent>

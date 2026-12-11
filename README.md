@@ -202,6 +202,46 @@ as an extraction gap, so an encrypted module lands in the cache as a shell — n
 version, digest — and no rule ever pretends it read the logic. For screens, action flows, SQL and
 JavaScript, use a connection: Service Studio's MCP server for O11, or the ODC APIs for a tenant.
 
+### When a file reads as empty
+
+"Encrypted" used to be an assertion. Now it is a measurement, because the two mistakes look identical
+from the outside: a model nobody can read without the platform's key, and a container layout this
+reader simply did not know. The reader tries zlib, gzip, **raw deflate** at every plausible offset
+(the .NET `DeflateStream` the platform tooling uses writes a header-less stream, which a scan for
+magic bytes cannot find), an embedded zip, and base64 runs. What it reports back is the evidence:
+how many offsets were swept, the payload's entropy in bits per byte, and whether its length is a
+multiple of 16.
+
+When nothing readable comes out, an upload also runs the container probe, and its verdict lands under
+**What happened** in the Sync tab. Run it yourself on any file with
+
+```bash
+python3 tools/oml_probe.py KidStart.oml        # or: npm run hub -- probe KidStart.oml
+python3 tools/oml_probe.py KidStart.oml --json --carve /tmp/streams
+```
+
+It is read-only, offline and needs nothing but Python 3. It reports the container header and version,
+payload entropy and distinct byte count, 16-byte alignment and repeated-block count (identical blocks
+are a sign of ECB, which CBC and CTR do not produce), every stream that expands under zlib, raw
+deflate, gzip, bzip2, lzma or zip with its method and offset, the names stored in the clear, and then
+one of three verdicts:
+
+- **readable** — a stream carried a model root, and its method and offset are printed. That is a
+  reader gap, not an encrypted file: the reader can be taught the layout, and the import then comes in
+  with its model. Send the probe output.
+- **encrypted** — the payload measures above 7.5 bits of entropy per byte, which is indistinguishable
+  from random, and no stream carried a model root. No language helps: without the platform's key the
+  bytes cannot be read in Python, in TypeScript or anywhere else. Use a connection.
+- **structured but unread** — low entropy and nothing expanded, so the bytes are a layout rather than
+  ciphertext and worth looking at with `--carve`.
+
+Two deliberate conservatisms keep the report honest. A stream only counts as the model when it carries
+an XML root inside text, because a few megabytes of ciphertext will inflate into readable-looking
+noise at some stray offset. And inside a random-looking payload, short printable runs are coincidence
+rather than names, so the bar for reporting a name rises with the entropy. A full sweep of a large
+file is bounded for time; `--deep` lifts the bound, and an upload probes files up to 3 MB and points
+larger ones at the command line.
+
 An import is reversible. The Sync tab lists every module that came from a file, and **Remove** takes
 that module out with everything read from it: elements, flow nodes, entities, code fragments,
 extraction gaps, findings and search rows, after which the audit is re-run on what is left. The
@@ -292,7 +332,7 @@ plane, and costs nothing.
 ```bash
 npm run typecheck
 npm run lint
-npm test          # 145 tests: parsers, cache, graph, audit, investigator, sign-in, CLI
+npm test          # 151 tests: parsers, container probe, cache, graph, audit, investigator, sign-in, CLI
 npm run build
 ```
 

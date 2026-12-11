@@ -7,6 +7,7 @@
  * of pasting a module into a prompt, it asks a question and gets back the three
  * lines that answer it.
  */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -216,6 +217,35 @@ function cmdInspect(args: Args): void {
   if (verdict.platform !== "ODC") {
     out();
     out("If you know this is an ODC asset, import it with --platform ODC and your word settles it.");
+  }
+}
+
+/**
+ * Hands a file to the Python container probe.
+ *
+ * `inspect` says what the TypeScript reader made of a file; this says what the
+ * container is made of, which is the question worth asking when the reader
+ * found nothing.
+ */
+function cmdProbe(args: Args): void {
+  const file = args.positional[0];
+  if (!file) fail("Name the file to probe.", "hub probe MyApp.oml");
+  if (!fs.existsSync(file)) fail(`${file}: not found.`);
+
+  const script = path.join(process.cwd(), "tools", "oml_probe.py");
+  if (!fs.existsSync(script)) {
+    fail("tools/oml_probe.py is missing.", "Run this from the repository root.");
+  }
+
+  try {
+    const probeArgs = [script, file, ...(asJson(args.flags) ? ["--json"] : [])];
+    if (typeof args.flags.carve === "string") probeArgs.push("--carve", args.flags.carve);
+    out(execFileSync("python3", probeArgs, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).trimEnd());
+  } catch (error) {
+    fail(
+      "The probe could not run.",
+      `Python 3 is needed for it: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 }
 
@@ -981,6 +1011,7 @@ function cmdHelp(): void {
   out("Filling the cache:");
   out("  seed                            load the demo portfolio");
   out("  inspect <file>                  what a file is and why, without importing it");
+  out("  probe <file> [--carve dir]      pull an unreadable container apart (Python)");
   out("  import <file>... [--platform ODC]  .oml, .oap, .osp, .zip, model XML or snapshot JSON");
   out("  connect --kind <connector>      save a connection");
   out("  signin <connection>             sign in through the browser; no key or secret");
@@ -1009,6 +1040,9 @@ async function main(): Promise<void> {
         break;
       case "inspect":
         cmdInspect(args);
+        break;
+      case "probe":
+        cmdProbe(args);
         break;
       case "import":
         cmdImport(args);

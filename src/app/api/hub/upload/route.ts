@@ -3,6 +3,7 @@ import { indexPortfolio, writeFindings } from "@/lib/trace-hub/db/indexer";
 import { activePortfolioId, loadPortfolio, setActivePortfolio } from "@/lib/trace-hub/db/queries";
 import { DEMO_PORTFOLIO_ID } from "@/lib/trace-hub/demo/portfolio";
 import { applyImportPolicy, parseFile } from "@/lib/trace-hub/parsers";
+import { PROBE_SIZE_LIMIT, probeContainer } from "@/lib/trace-hub/parsers/probe";
 import { analyzePortfolio } from "@/lib/trace-hub/analyzer";
 import type { OmlModule, Platform, Portfolio } from "@/lib/trace-hub/types";
 
@@ -48,12 +49,39 @@ export async function POST(request: Request) {
         notes.push(`${file.name}: skipped, larger than ${MAX_BYTES / 1024 / 1024} MB.`);
         continue;
       }
-      const parsed = parseFile(Buffer.from(await file.arrayBuffer()), {
+      const bytes = Buffer.from(await file.arrayBuffer());
+      const parsed = parseFile(bytes, {
         fileName: file.name,
         platform,
         app,
       });
       notes.push(...parsed.notes);
+      // Nothing readable came out, so ask the Python probe what the container
+      // actually is before anyone has to guess.
+      if (parsed.modules.every((mod) => mod.screens.length + mod.actions.length + mod.entities.length === 0)) {
+        const report = probeContainer(bytes, file.name);
+        if (report) {
+          notes.push(`${file.name}: container probe — ${report.verdict}.`);
+          for (const stream of report.readableStreams.slice(0, 5)) {
+            notes.push(
+              `  readable stream: ${stream.method} at offset ${stream.offset}, ${stream.bytes} bytes` +
+                (stream.root ? `, root <${stream.root}>` : ""),
+            );
+          }
+          if (report.namesInTheClear.length > 0) {
+            notes.push(
+              `  names stored in the clear: ${report.namesInTheClear.slice(0, 12).join(", ")}`,
+            );
+          }
+          notes.push(...report.advice.map((line) => `  ${line}`));
+        } else if (bytes.length > PROBE_SIZE_LIMIT) {
+          notes.push(
+            `${file.name}: too large to probe during an upload. Run \`hub probe "${file.name}"\` ` +
+              `locally for the container's structure.`,
+          );
+        }
+      }
+
       const decision = applyImportPolicy(parsed, { allowTraditional });
       notes.push(...decision.notes, ...decision.rejected.map((entry) => entry.reason));
       rejected.push(...decision.rejected);
