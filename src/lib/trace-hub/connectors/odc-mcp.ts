@@ -2,6 +2,7 @@ import {
   ConnectorError,
   emptyPortfolio,
   matchesInclude,
+  type AssetCatalog,
   type Connector,
   type ConnectionProfile,
   type ConnectorContext,
@@ -113,6 +114,79 @@ function actionKindFor(row: Record<string, unknown>): ActionKind {
   return "Server";
 }
 
+interface AppRow {
+  name: string;
+  key: string;
+  type?: string;
+  description?: string;
+}
+
+function appRowsOf(rows: Record<string, unknown>[]): AppRow[] {
+  return rows.map((row) => ({
+    name: pickStr(row, "name", "Name", "assetName", "displayName") ?? "Unnamed",
+    key: pickStr(row, "key", "Key", "assetKey", "id") ?? "",
+    type: pickStr(row, "type", "Type", "kind", "assetType"),
+    description: pickStr(row, "description", "Description"),
+  }));
+}
+
+/**
+ * Opens the session and lists the apps, which is the first half of both a sync
+ * and a listing. Keeping it in one place means a picker and a sync always agree
+ * about what this tenant holds.
+ */
+async function openAndListApps(
+  profile: ConnectionProfile,
+  ctx: ConnectorContext,
+): Promise<{ session: McpSession; host: string; apps: AppRow[]; notes: string[]; warnings: string[]; found: Partial<Record<LookupName, McpTool>> }> {
+  const notes: string[] = [];
+  const warnings: string[] = [];
+  if (!profile.host) throw new ConnectorError("This connection has no tenant host.");
+  if (!readSignIn(profile.id)) {
+    throw new ConnectorError(
+      "This connection has not been signed in yet.",
+      "Open it and choose Sign in with OutSystems. Nothing is read from the tenant until you do.",
+    );
+  }
+
+  ctx.onProgress?.("Renewing the sign-in…");
+  const { token, host, endpoint } = await accessTokenFor(profile.id, ctx.fetchImpl);
+  const session = new McpSession({
+    endpoint,
+    token,
+    fetchImpl: ctx.fetchImpl,
+    onProgress: ctx.onProgress,
+  });
+
+  ctx.onProgress?.("Reading the tenant's tool catalog…");
+  const server = await session.initialize();
+  const tools = await session.listTools();
+  markUsed(profile.id);
+  notes.push(
+    `Signed in to ${host} as a person; ${tools.length} tool(s) offered` +
+      `${server.serverName ? ` by ${server.serverName}` : ""}. No key or secret was used.`,
+  );
+
+  const { found, missing } = resolveLookups(tools);
+  if (missing.length > 0) {
+    warnings.push(
+      `This tenant's catalog has no lookup for: ${missing.join(", ")}. Those parts are left empty rather than guessed.`,
+    );
+  }
+  if (!found.apps) {
+    throw new ConnectorError(
+      "This tenant's MCP catalog offers no way to list applications.",
+      `Tools offered: ${tools.map((t) => t.name).join(", ").slice(0, 400)}.`,
+    );
+  }
+
+  ctx.onProgress?.("Listing applications…");
+  const apps = appRowsOf(
+    await lookupRows(session, found.apps, undefined, ["apps", "applications", "items", "results"]),
+  );
+  return { session, host, apps, notes, warnings, found };
+}
+
 export const odcMcpConnector: Connector = {
   kind: "odc-mcp",
   label: "ODC (browser sign-in, no key or secret)",
@@ -130,58 +204,36 @@ export const odcMcpConnector: Connector = {
     ],
   },
 
+  async listAssets(profile: ConnectionProfile, ctx: ConnectorContext): Promise<AssetCatalog> {
+    const { apps, notes, warnings, host } = await openAndListApps(profile, ctx);
+    notes.push(`${apps.length} app(s) on ${host}.`);
+    return {
+      assets: apps.map((app) => ({
+        key: app.key || app.name,
+        name: app.name,
+        platform: "ODC" as const,
+        kind: ODC_ASSET_LABEL[odcAssetKindFromType(app.type, app.name)],
+        description: app.description,
+      })),
+      notes,
+      warnings,
+    };
+  },
+
   async fetchPortfolio(profile: ConnectionProfile, ctx: ConnectorContext): Promise<ConnectorResult> {
-    const notes: string[] = [];
-    const warnings: string[] = [];
-    if (!profile.host) throw new ConnectorError("This connection has no tenant host.");
-    if (!readSignIn(profile.id)) {
-      throw new ConnectorError(
-        "This connection has not been signed in yet.",
-        "Open it and choose Sign in with OutSystems. Nothing is read from the tenant until you do.",
-      );
-    }
-
-    ctx.onProgress?.("Renewing the sign-in…");
-    const { token, host, endpoint } = await accessTokenFor(profile.id, ctx.fetchImpl);
-    const session = new McpSession({
-      endpoint,
-      token,
-      fetchImpl: ctx.fetchImpl,
-      onProgress: ctx.onProgress,
-    });
-
-    ctx.onProgress?.("Reading the tenant's tool catalog…");
-    const server = await session.initialize();
-    const tools = await session.listTools();
-    markUsed(profile.id);
+    const { session, host, apps, notes, warnings, found } = await openAndListApps(profile, ctx);
+    const wanted = ctx.include ?? profile.include;
+    const appRows = apps.filter((app) => matchesInclude(app.name, wanted, ctx.includeMatch ?? profile.includeMatch));
     notes.push(
-      `Signed in to ${host} as a person; ${tools.length} tool(s) offered` +
-        `${server.serverName ? ` by ${server.serverName}` : ""}. No key or secret was used.`,
+      wanted && wanted.length > 0
+        ? `${appRows.length} of ${apps.length} app(s) on ${host} are in scope: ${appRows.map((a) => a.name).join(", ") || "none"}.`
+        : `${appRows.length} app(s) in scope on ${host}.`,
     );
-
-    const { found, missing } = resolveLookups(tools);
-    if (missing.length > 0) {
+    if (appRows.length === 0 && wanted && wanted.length > 0) {
       warnings.push(
-        `This tenant's catalog has no lookup for: ${missing.join(", ")}. Those parts are left empty rather than guessed.`,
+        `Nothing on ${host} matched ${wanted.join(", ")}. The tenant lists: ${apps.map((a) => a.name).join(", ").slice(0, 300)}.`,
       );
     }
-    if (!found.apps) {
-      throw new ConnectorError(
-        "This tenant's MCP catalog offers no way to list applications.",
-        `Tools offered: ${tools.map((t) => t.name).join(", ").slice(0, 400)}.`,
-      );
-    }
-
-    ctx.onProgress?.("Listing applications…");
-    const appRows = (await lookupRows(session, found.apps, undefined, ["apps", "applications", "items", "results"]))
-      .map((row) => ({
-        name: pickStr(row, "name", "Name", "assetName", "displayName") ?? "Unnamed",
-        key: pickStr(row, "key", "Key", "assetKey", "id") ?? "",
-        type: pickStr(row, "type", "Type", "kind", "assetType"),
-        description: pickStr(row, "description", "Description"),
-      }))
-      .filter((app) => matchesInclude(app.name, ctx.include ?? profile.include));
-    notes.push(`${appRows.length} app(s) in scope on ${host}.`);
 
     const modules: OmlModule[] = [];
     for (const app of appRows) {

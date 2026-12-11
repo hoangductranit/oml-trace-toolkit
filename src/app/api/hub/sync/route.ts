@@ -15,6 +15,8 @@ export async function POST(request: Request) {
     const body = (await request.json()) as {
       id?: string;
       include?: string[];
+      withDependencies?: boolean;
+      includeMatch?: "exact" | "substring";
       mode?: "delta" | "replace";
     };
     if (!body.id) throw new Error("Name the connection to sync.");
@@ -35,8 +37,11 @@ export async function POST(request: Request) {
     }
 
     const progress: string[] = [];
+    const include = (body.include ?? profile.include)?.filter((name) => name.trim().length > 0);
     const result = await syncProfile(profile, {
-      include: body.include ?? profile.include,
+      include,
+      withDependencies: body.withDependencies ?? false,
+      includeMatch: body.includeMatch ?? "exact",
       onProgress: (message) => progress.push(message),
     });
 

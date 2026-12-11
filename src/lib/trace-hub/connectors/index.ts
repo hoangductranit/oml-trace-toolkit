@@ -1,7 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { hubDir } from "../db/connection";
-import type { Connector, ConnectionProfile, ConnectorContext, ConnectorResult } from "./types";
+import type {
+  AssetCatalog,
+  IncludeMatch,
+  Connector,
+  ConnectionProfile,
+  ConnectorContext,
+  ConnectorResult,
+} from "./types";
 import { odcConnector } from "./odc";
 import { odcMcpConnector } from "./odc-mcp";
 import { lifeTimeConnector, serviceCenterConnector, serviceStudioConnector } from "./o11";
@@ -113,16 +120,104 @@ export function secretSources(profile: ConnectionProfile): {
   });
 }
 
+/**
+ * What one connection could read, without reading any of it.
+ *
+ * This is what the Sync button asks for first, so a person picks the app they
+ * care about instead of pulling a whole tenant into the cache.
+ */
+export async function listAssets(profile: ConnectionProfile): Promise<AssetCatalog | undefined> {
+  const connector = connectorFor(profile.kind);
+  if (!connector.listAssets) return undefined;
+  return connector.listAssets(profile, { secret: secretReader(profile.id) });
+}
+
+export interface SyncOptions {
+  /** Names to read. Empty or absent means everything the environment lists. */
+  include?: string[];
+  /** How those names are compared; exact, as a choice from a list, by default. */
+  includeMatch?: IncludeMatch;
+  /** Also read what the chosen assets reference, and what those reference. */
+  withDependencies?: boolean;
+  /** How many times to follow references outward. */
+  maxRounds?: number;
+  onProgress?: (message: string) => void;
+}
+
 export async function syncProfile(
   profile: ConnectionProfile,
-  options: { include?: string[]; onProgress?: (message: string) => void } = {},
+  options: SyncOptions = {},
 ): Promise<ConnectorResult> {
   const connector = connectorFor(profile.kind);
-  const result = await connector.fetchPortfolio(profile, {
+  const include = options.include ?? profile.include;
+  const narrowed = (include?.length ?? 0) > 0;
+  const ctx = {
     secret: secretReader(profile.id),
-    include: options.include,
+    includeMatch: options.includeMatch ?? profile.includeMatch,
     onProgress: options.onProgress,
-  });
+  };
+
+  const result = await connector.fetchPortfolio(profile, { ...ctx, include });
+
+  // A chosen app is rarely self-contained: its entities and actions come from
+  // libraries, and auditing it without them turns every real reference into an
+  // unresolved one. So when asked, follow the references outward from what was
+  // chosen -- and only from what was chosen, which is the point of picking.
+  if (narrowed && options.withDependencies) {
+    const rounds = Math.max(1, options.maxRounds ?? 3);
+    const have = new Map(result.portfolio.modules.map((mod) => [mod.name.toLowerCase(), mod]));
+    const asked = new Set(include!.map((name) => name.toLowerCase()));
+
+    for (let round = 1; round <= rounds; round += 1) {
+      const next = [
+        ...new Set(
+          [...have.values()]
+            .flatMap((mod) => mod.dependencies.map((dep) => dep.module))
+            .filter((name) => name && !have.has(name.toLowerCase()) && !asked.has(name.toLowerCase())),
+        ),
+      ];
+      if (next.length === 0) break;
+
+      options.onProgress?.(
+        `Following ${next.length} reference(s) out of the chosen apps: ${next.join(", ")}`,
+      );
+      for (const name of next) asked.add(name.toLowerCase());
+
+      const more = await connector.fetchPortfolio(profile, { ...ctx, include: next });
+      const added: string[] = [];
+      for (const mod of more.portfolio.modules) {
+        const key = mod.name.toLowerCase();
+        if (have.has(key)) continue;
+        have.set(key, mod);
+        added.push(mod.name);
+      }
+      result.notes.push(
+        added.length > 0
+          ? `Reference round ${round} added ${added.join(", ")}.`
+          : `Reference round ${round} found nothing new to read.`,
+      );
+      result.warnings.push(...more.warnings);
+      if (added.length === 0) break;
+    }
+
+    // Something referenced but never read is a real gap, not a silent one: the
+    // graph will show it as unresolved, and this says why.
+    const unread = [
+      ...new Set(
+        [...have.values()]
+          .flatMap((mod) => mod.dependencies.map((dep) => dep.module))
+          .filter((name) => name && !have.has(name.toLowerCase())),
+      ),
+    ];
+    if (unread.length > 0) {
+      result.warnings.push(
+        `Referenced but not read: ${unread.join(", ")}. The environment's listing does not offer ` +
+          `them by those names — a platform library such as OutSystemsUI is the usual reason — so ` +
+          `the graph shows those references as unresolved.`,
+      );
+    }
+    result.portfolio.modules = [...have.values()];
+  }
 
   upsertProfile({
     ...profile,

@@ -1,5 +1,6 @@
 import {
   ConnectorError,
+  type AssetCatalog,
   emptyPortfolio,
   httpBinary,
   httpJson,
@@ -63,6 +64,76 @@ interface SourceCodeResponse {
 
 const pick = <T>(...values: (T | undefined)[]): T | undefined => values.find((v) => v !== undefined);
 
+/**
+ * Authenticates, resolves the environment, and lists what is deployed in it.
+ *
+ * Both a listing and a sync start here, so the picker can only ever offer
+ * assets a sync would really find.
+ */
+async function deployedAssets(
+  profile: ConnectionProfile,
+  ctx: ConnectorContext,
+): Promise<{
+  assets: AssetRow[];
+  notes: string[];
+  auth: Record<string, string>;
+  envKey: string;
+  envName: string;
+}> {
+  const notes: string[] = [];
+  const host = profile.host;
+  if (!host) throw new ConnectorError("This ODC connection has no tenant host.");
+
+  const clientId = ctx.secret(profile.secretEnv?.clientId ?? "ODC_CLIENT_ID");
+  const clientSecret = ctx.secret(profile.secretEnv?.clientSecret ?? "ODC_CLIENT_SECRET");
+  if (!clientId || !clientSecret) {
+    throw new ConnectorError(
+      "The ODC API Client credentials are not in the environment.",
+      "Set ODC_CLIENT_ID and ODC_CLIENT_SECRET (in your shell, or in .env.local for the web hub) and run the sync again. They are read at sync time and never stored.",
+    );
+  }
+
+  ctx.onProgress?.("Authenticating with ODC…");
+  const token = await authenticate(host, clientId, clientSecret);
+  const auth = { Authorization: `Bearer ${token}` };
+  notes.push(`Authenticated against ${host} with the API Client's client-credentials grant.`);
+
+  ctx.onProgress?.("Listing environments…");
+  const environments = await httpJson<EnvironmentRow[] | { items?: EnvironmentRow[] }>(
+    `https://${host}/api/portfolio/v2/environments`,
+    { headers: auth },
+  );
+  const envRows = Array.isArray(environments) ? environments : (environments.items ?? []);
+  const target =
+    envRows.find(
+      (e) =>
+        (pick(e.name, e.Name) ?? "").toLowerCase() ===
+        (profile.environment ?? "development").toLowerCase(),
+    ) ?? envRows[0];
+  const envKey = pick(target?.key, target?.Key);
+  if (!envKey) {
+    throw new ConnectorError(
+      "No environment could be resolved for this tenant.",
+      `Environments returned: ${envRows.map((e) => pick(e.name, e.Name)).join(", ") || "none"}.`,
+    );
+  }
+  const envName = pick(target?.name, target?.Name) ?? envKey;
+  notes.push(`Reading from the ${envName} environment (${envKey}).`);
+
+  ctx.onProgress?.("Listing deployed assets…");
+  const assets = await httpJson<AssetRow[] | { items?: AssetRow[] }>(
+    `https://${host}/api/portfolio/v2/environments/${envKey}/deployed-assets`,
+    { headers: auth },
+  );
+  return {
+    assets: Array.isArray(assets) ? assets : (assets.items ?? []),
+    notes,
+    auth,
+    envKey,
+    envName,
+  };
+}
+
 async function authenticate(host: string, id: string, secret: string): Promise<string> {
   const body = new URLSearchParams({
     grant_type: "client_credentials",
@@ -104,59 +175,41 @@ export const odcConnector: Connector = {
     url: ({ host }) => (host ? `https://${host}/organization-settings/api-clients` : undefined),
   },
 
+  async listAssets(profile: ConnectionProfile, ctx: ConnectorContext): Promise<AssetCatalog> {
+    const { assets, notes, envName } = await deployedAssets(profile, ctx);
+    return {
+      assets: assets.map((asset) => {
+        const name = pick(asset.name, asset.Name) ?? "Unnamed";
+        return {
+          key: pick(asset.key, asset.Key) ?? name,
+          name,
+          platform: "ODC" as const,
+          kind: ODC_ASSET_LABEL[odcAssetKindFromType(pick(asset.type, asset.Type), name)],
+          description: asset.version ? `version ${asset.version}` : undefined,
+        };
+      }),
+      notes: [...notes, `${assets.length} asset(s) deployed in ${envName}.`],
+      warnings: [],
+    };
+  },
+
   async fetchPortfolio(
     profile: ConnectionProfile,
     ctx: ConnectorContext,
   ): Promise<ConnectorResult> {
-    const notes: string[] = [];
     const warnings: string[] = [];
-    const host = profile.host;
-    if (!host) throw new ConnectorError("This ODC connection has no tenant host.");
+    const host = profile.host!;
+    const { assets, notes, auth } = await deployedAssets(profile, ctx);
 
-    const clientId = ctx.secret(profile.secretEnv?.clientId ?? "ODC_CLIENT_ID");
-    const clientSecret = ctx.secret(profile.secretEnv?.clientSecret ?? "ODC_CLIENT_SECRET");
-    if (!clientId || !clientSecret) {
-      throw new ConnectorError(
-        "The ODC API Client credentials are not in the environment.",
-        "Set ODC_CLIENT_ID and ODC_CLIENT_SECRET (in your shell, or in .env.local for the web hub) and run the sync again. They are read at sync time and never stored.",
-      );
-    }
-
-    ctx.onProgress?.("Authenticating with ODC…");
-    const token = await authenticate(host, clientId, clientSecret);
-    const auth = { Authorization: `Bearer ${token}` };
-    notes.push(`Authenticated against ${host} with the API Client's client-credentials grant.`);
-
-    ctx.onProgress?.("Listing environments…");
-    const environments = await httpJson<EnvironmentRow[] | { items?: EnvironmentRow[] }>(
-      `https://${host}/api/portfolio/v2/environments`,
-      { headers: auth },
+    const wanted = ctx.include ?? profile.include;
+    const assetRows = assets.filter((a) => matchesInclude(pick(a.name, a.Name) ?? "", wanted, ctx.includeMatch ?? profile.includeMatch));
+    notes.push(
+      `${assetRows.length} of ${assets.length} asset(s) in scope` +
+        (wanted && wanted.length > 0
+          ? `: ${assetRows.map((a) => pick(a.name, a.Name)).join(", ") || "none"}`
+          : "") +
+        ".",
     );
-    const envRows = Array.isArray(environments) ? environments : (environments.items ?? []);
-    const target =
-      envRows.find(
-        (e) =>
-          (pick(e.name, e.Name) ?? "").toLowerCase() ===
-          (profile.environment ?? "development").toLowerCase(),
-      ) ?? envRows[0];
-    const envKey = pick(target?.key, target?.Key);
-    if (!envKey) {
-      throw new ConnectorError(
-        "No environment could be resolved for this tenant.",
-        `Environments returned: ${envRows.map((e) => pick(e.name, e.Name)).join(", ") || "none"}.`,
-      );
-    }
-    notes.push(`Reading from the ${pick(target?.name, target?.Name)} environment (${envKey}).`);
-
-    ctx.onProgress?.("Listing deployed assets…");
-    const assets = await httpJson<AssetRow[] | { items?: AssetRow[] }>(
-      `https://${host}/api/portfolio/v2/environments/${envKey}/deployed-assets`,
-      { headers: auth },
-    );
-    const assetRows = (Array.isArray(assets) ? assets : (assets.items ?? [])).filter((a) =>
-      matchesInclude(pick(a.name, a.Name) ?? "", ctx.include ?? profile.include),
-    );
-    notes.push(`${assetRows.length} asset(s) in scope.`);
 
     const modules: OmlModule[] = [];
     for (const asset of assetRows) {

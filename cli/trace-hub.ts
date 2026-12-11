@@ -44,6 +44,7 @@ import {
   connectorFor,
   forgetSecrets,
   loadProfiles,
+  listAssets,
   missingSecrets,
   normalizeHost,
   saveSecrets,
@@ -357,9 +358,37 @@ async function cmdSync(args: Args): Promise<void> {
     );
   }
 
+  // --list answers "what could I read" without reading anything, which is the
+  // same listing the web picker shows.
+  if (args.flags.list === true) {
+    const catalog = await listAssets(profile);
+    if (!catalog) {
+      return out(
+        `${profile.label} has no listing to offer. Name the modules instead: ` +
+          `--only Claims_CS,Claims_BL`,
+      );
+    }
+    if (asJson(args.flags)) return out(JSON.stringify(catalog, null, 2));
+    for (const note of catalog.notes) out(note);
+    for (const asset of catalog.assets) {
+      out(`  ${asset.name.padEnd(32)} ${asset.kind ?? ""}${asset.description ? ` · ${asset.description}` : ""}`);
+    }
+    out();
+    out(`Read some of them: npm run hub -- sync ${profile.id} --only ${catalog.assets[0]?.name ?? "AppName"}`);
+    out("Add --no-deps to read only what you named, without the libraries it references.");
+    return;
+  }
+
   const mode = args.flags.full === true ? "replace" : "delta";
+  const named = [args.flags.only, args.flags.include].find((value) => typeof value === "string");
+  const include =
+    typeof named === "string" ? named.split(",").map((name) => name.trim()).filter(Boolean) : undefined;
   const result = await syncProfile(profile, {
-    include: typeof args.flags.include === "string" ? args.flags.include.split(",") : undefined,
+    include,
+    includeMatch: args.flags.match === "substring" ? "substring" : "exact",
+    // Picking an app and getting it without its libraries is rarely what anyone
+    // means, so references come along unless they are declined.
+    withDependencies: (include?.length ?? 0) > 0 && args.flags["no-deps"] !== true,
     onProgress: (message) => process.stderr.write(`  ${message}\n`),
   });
 
@@ -1018,6 +1047,9 @@ function cmdHelp(): void {
   out("                                  (--paste when the browser is on another machine)");
   out("  credentials <connection>        type its credentials once (--show, --forget)");
   out("  sync [<connection>] [--full]    read an environment; delta by default");
+  out("    --list                        list what it holds without reading any of it");
+  out("    --only A,B [--no-deps]        read only these, plus what they reference");
+  out("    --match substring             treat --only as prefixes, not exact names");
   out("  remove <module>... | --imported  take modules and their findings back out");
   out("  clear --yes                     empty the whole cache, every portfolio of it");
   out("  export [--out file.json]        write the whole model out as a snapshot");

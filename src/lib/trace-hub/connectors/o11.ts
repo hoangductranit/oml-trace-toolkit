@@ -1,5 +1,6 @@
 import {
   ConnectorError,
+  type AssetCatalog,
   emptyPortfolio,
   httpBinary,
   httpJson,
@@ -12,6 +13,7 @@ import {
 import type { OmlModule } from "../types";
 import { parseFile } from "../parsers";
 import { emptyModule, inferKindFromName, inferLayerFromName } from "../parsers/module-shell";
+import { MODULE_KIND_LABEL } from "../parsers/platform-detect";
 import { buildModuleFromFragments } from "../parsers/oml-fragments";
 
 /**
@@ -82,33 +84,38 @@ export const serviceStudioConnector: Connector = {
     ],
   },
 
+  async listAssets(profile: ConnectionProfile, ctx: ConnectorContext): Promise<AssetCatalog> {
+    const names = await openModuleNames(profile, ctx);
+    return {
+      assets: names.map((name) => ({
+        key: `o11:${name}`,
+        name,
+        platform: "O11" as const,
+        kind: MODULE_KIND_LABEL[inferKindFromName(name)],
+        description: `${inferLayerFromName(name)} layer, by its name`,
+      })),
+      notes: [`Service Studio has ${names.length} module(s) open.`],
+      warnings: [],
+    };
+  },
+
   async fetchPortfolio(profile: ConnectionProfile, ctx: ConnectorContext): Promise<ConnectorResult> {
     const notes: string[] = [];
     const warnings: string[] = [];
     const url = profile.mcpUrl ?? "http://127.0.0.1:19000/mcp";
 
     ctx.onProgress?.(`Asking Service Studio at ${url} which modules are open…`);
-    let open: unknown;
-    try {
-      open = await mcpCall(url, "listOpenModules", {});
-    } catch {
-      throw new ConnectorError(
-        `Service Studio did not answer on ${url}.`,
-        "Open Service Studio, start its MCP server (Tools, then the MCP server entry), and confirm the port in the hub's connection settings. Nothing else is needed: the connection is local, so there is no token.",
-      );
-    }
-
-    const names = extractModuleNames(open);
-    if (names.length === 0) {
-      throw new ConnectorError(
-        "Service Studio answered but reported no open modules.",
-        "Open the modules you want to audit in Service Studio and run the sync again.",
-      );
-    }
+    const names = await openModuleNames(profile, ctx);
     notes.push(`Service Studio has ${names.length} module(s) open: ${names.join(", ")}.`);
 
+    const wanted = ctx.include ?? profile.include;
+    const inScope = names.filter((n) => matchesInclude(n, wanted, ctx.includeMatch ?? profile.includeMatch));
+    if (wanted && wanted.length > 0) {
+      notes.push(`${inScope.length} of them are in scope: ${inScope.join(", ") || "none"}.`);
+    }
+
     const modules: OmlModule[] = [];
-    for (const name of names.filter((n) => matchesInclude(n, ctx.include ?? profile.include))) {
+    for (const name of inScope) {
       ctx.onProgress?.(`Reading ${name} from Service Studio…`);
       const shell = emptyModule({
         key: `o11:${name}`,
@@ -165,6 +172,36 @@ export const serviceStudioConnector: Connector = {
     return { portfolio: emptyPortfolio(profile, modules), notes, warnings };
   },
 };
+
+/**
+ * Which modules Service Studio has open. This is the whole scope of this
+ * connector: it reads what the person is looking at, nothing else.
+ */
+async function openModuleNames(
+  profile: ConnectionProfile,
+  ctx: ConnectorContext,
+): Promise<string[]> {
+  const url = profile.mcpUrl ?? "http://127.0.0.1:19000/mcp";
+  let open: unknown;
+  try {
+    open = await mcpCall(url, "listOpenModules", {});
+  } catch {
+    throw new ConnectorError(
+      `Service Studio did not answer on ${url}.`,
+      "Open Service Studio, start its MCP server (Tools, then the MCP server entry), and confirm the port in the hub's connection settings. Nothing else is needed: the connection is local, so there is no token.",
+    );
+  }
+
+  const names = extractModuleNames(open);
+  if (names.length === 0) {
+    throw new ConnectorError(
+      "Service Studio answered but reported no open modules.",
+      "Open the modules you want to audit in Service Studio and run the sync again.",
+    );
+  }
+  ctx.onProgress?.(`Service Studio has ${names.length} module(s) open.`);
+  return names;
+}
 
 function extractModuleNames(answer: unknown): string[] {
   if (Array.isArray(answer)) {
@@ -224,6 +261,34 @@ interface LifeTimeVersion {
   CreatedOn?: string;
 }
 
+/** The applications LifeTime knows about, with the authenticated base URL. */
+async function lifeTimeApplications(
+  profile: ConnectionProfile,
+  ctx: ConnectorContext,
+): Promise<{
+  apps: LifeTimeApplication[];
+  auth: Record<string, string>;
+  base: string;
+  host: string;
+}> {
+  const host = profile.host;
+  if (!host) throw new ConnectorError("This LifeTime connection has no host.");
+
+  const token = ctx.secret(profile.secretEnv?.token ?? "LIFETIME_TOKEN");
+  if (!token) {
+    throw new ConnectorError(
+      "The LifeTime token is not in the environment.",
+      "Create a service account in LifeTime with Download Source Code, then set LIFETIME_TOKEN and sync again.",
+    );
+  }
+  const auth = { Authorization: `Bearer ${token}` };
+  const base = `https://${host}/lifetimeapi/rest/v2`;
+
+  ctx.onProgress?.("Listing applications in LifeTime…");
+  const apps = await httpJson<LifeTimeApplication[]>(`${base}/applications`, { headers: auth });
+  return { apps, auth, base, host };
+}
+
 export const lifeTimeConnector: Connector = {
   kind: "o11-lifetime",
   label: "O11 LifeTime (generated source code)",
@@ -247,26 +312,34 @@ export const lifeTimeConnector: Connector = {
     url: ({ host }) => (host ? `https://${host}/lifetime/ServiceAccounts.aspx` : undefined),
   },
 
+  async listAssets(profile: ConnectionProfile, ctx: ConnectorContext): Promise<AssetCatalog> {
+    const { apps } = await lifeTimeApplications(profile, ctx);
+    return {
+      assets: apps
+        .filter((app) => app.Name)
+        .map((app) => ({
+          key: app.Key ?? app.Name!,
+          name: app.Name!,
+          platform: "O11" as const,
+          kind: app.Kind,
+        })),
+      notes: [`LifeTime lists ${apps.length} application(s).`],
+      warnings: [],
+    };
+  },
+
   async fetchPortfolio(profile: ConnectionProfile, ctx: ConnectorContext): Promise<ConnectorResult> {
     const notes: string[] = [];
     const warnings: string[] = [];
-    const host = profile.host;
-    if (!host) throw new ConnectorError("This LifeTime connection has no host.");
+    const { apps, auth, base } = await lifeTimeApplications(profile, ctx);
 
-    const token = ctx.secret(profile.secretEnv?.token ?? "LIFETIME_TOKEN");
-    if (!token) {
-      throw new ConnectorError(
-        "The LifeTime token is not in the environment.",
-        "Create a service account in LifeTime with Download Source Code, then set LIFETIME_TOKEN and sync again.",
-      );
-    }
-    const auth = { Authorization: `Bearer ${token}` };
-    const base = `https://${host}/lifetimeapi/rest/v2`;
-
-    ctx.onProgress?.("Listing applications in LifeTime…");
-    const apps = await httpJson<LifeTimeApplication[]>(`${base}/applications`, { headers: auth });
-    const inScope = apps.filter((a) => matchesInclude(a.Name ?? "", ctx.include ?? profile.include));
-    notes.push(`${inScope.length} of ${apps.length} application(s) in scope.`);
+    const wanted = ctx.include ?? profile.include;
+    const inScope = apps.filter((a) => matchesInclude(a.Name ?? "", wanted, ctx.includeMatch ?? profile.includeMatch));
+    notes.push(
+      `${inScope.length} of ${apps.length} application(s) in scope` +
+        (wanted && wanted.length > 0 ? `: ${inScope.map((a) => a.Name).join(", ") || "none"}` : "") +
+        ".",
+    );
 
     const environments = await httpJson<{ Key?: string; Name?: string }[]>(`${base}/environments`, {
       headers: auth,

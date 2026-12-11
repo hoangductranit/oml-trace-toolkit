@@ -98,6 +98,33 @@ npm run hub -- sync                     # delta: only modules whose revision mov
 npm run hub -- sync --full
 ```
 
+### Choosing what a sync reads
+
+A sync does not have to swallow a tenant. **Sync** lists the environment first — names, kinds and
+keys, with none of the contents — and reads nothing until you pick:
+
+```bash
+npm run hub -- sync odc-mcp --list              # what is there, read nothing
+npm run hub -- sync odc-mcp --only KidStart     # that app, plus what it references
+npm run hub -- sync odc-mcp --only KidStart --no-deps   # only that app
+npm run hub -- sync odc-mcp --only Claims_ --match substring
+```
+
+A picked name means that name: asking for `KidStart` does not drag in `KidStartBilling` and
+`KidStartCore` as well. Pass `--match substring` when you do want a prefix like `Claims_`, which is
+also what a connection's saved `include` list can hold.
+
+**Also read what they reference** is on by default, and it is the half that matters. An app read
+without its libraries has every real reference pointing at something the cache has never heard of, so
+the graph fills with unresolved edges and the architecture rules judge a module whose producers are
+missing. The sync follows each chosen asset's references outward, up to three rounds, and stops as
+soon as a round finds nothing new. Anything still referenced but unread — a platform library such as
+`OutSystemsUI` that the environment's listing does not offer by name — is reported as a warning
+rather than left to look like a mistake in your code.
+
+Service Center is the exception: its endpoint can only be asked for a module by name, so it has no
+listing to show and the picker asks you to type the names instead.
+
 | Connector | What it reads | What it needs |
 | --- | --- | --- |
 | `odc-mcp` | Apps, entities with attributes, screens, actions with signatures, structures, roles and references, from an ODC tenant's own read-only indexes | Nothing. You sign in through your browser |
@@ -332,7 +359,7 @@ plane, and costs nothing.
 ```bash
 npm run typecheck
 npm run lint
-npm test          # 151 tests: parsers, container probe, cache, graph, audit, investigator, sign-in, CLI
+npm test          # 160 tests: parsers, container probe, sync scope, cache, graph, audit, investigator, sign-in, CLI
 npm run build
 ```
 

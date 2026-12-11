@@ -14,6 +14,9 @@ export type ConnectorKind =
   | "odc"
   | "odc-mcp";
 
+/** Exact is a choice from a list; substring is a pattern like `Claims_`. */
+export type IncludeMatch = "exact" | "substring";
+
 export interface ConnectionProfile {
   id: string;
   label: string;
@@ -29,11 +32,38 @@ export interface ConnectionProfile {
   environment?: string;
   /** Variable names (not values) that carry this connection's credentials. */
   secretEnv?: Record<string, string>;
-  /** Only sync modules whose name matches one of these (substring, case-insensitive). */
+  /** Only sync modules named here (exact, case-insensitive, unless includeMatch says otherwise). */
   include?: string[];
+  /** How `include` is compared. Exact by default; substring for a prefix like `Claims_`. */
+  includeMatch?: IncludeMatch;
   createdAt: string;
   lastSyncAt?: string;
   lastSyncModules?: number;
+}
+
+/**
+ * One thing a connection could read, as the environment lists it.
+ *
+ * This is the cheap half of a sync: a name, a key and a kind, with nothing of
+ * the asset's contents, so a person can pick what they want read before any of
+ * it is read. An environment with two hundred apps should not have all two
+ * hundred pulled in because somebody wanted one.
+ */
+export interface AssetSummary {
+  key: string;
+  name: string;
+  platform: Platform;
+  /** What the environment calls it: an app, a library, a module. */
+  kind?: string;
+  description?: string;
+  /** Names this asset references, when the listing already carries them. */
+  references?: string[];
+}
+
+export interface AssetCatalog {
+  assets: AssetSummary[];
+  notes: string[];
+  warnings: string[];
 }
 
 export interface ConnectorResult {
@@ -49,6 +79,8 @@ export interface ConnectorContext {
   secret: (envName: string) => string | undefined;
   /** Only these modules are wanted, when the profile narrowed the sync. */
   include?: string[];
+  /** How to compare `include` against an asset name. */
+  includeMatch?: IncludeMatch;
   /** Hook for progress, so the CLI and the web route can both report it. */
   onProgress?: (message: string) => void;
   /**
@@ -88,6 +120,14 @@ export interface Connector {
     steps: string[];
   };
   fetchPortfolio(profile: ConnectionProfile, ctx: ConnectorContext): Promise<ConnectorResult>;
+  /**
+   * Lists what this environment holds, without reading any of it.
+   *
+   * A connector that leaves this out has no listing to offer — Service Center
+   * is the case, since its endpoint can only be asked for a module by name — and
+   * the UI then asks for names instead of showing a list.
+   */
+  listAssets?(profile: ConnectionProfile, ctx: ConnectorContext): Promise<AssetCatalog>;
 }
 
 /**
@@ -107,10 +147,26 @@ export function normalizeHost(input?: string): string | undefined {
   return value.length > 0 ? value : undefined;
 }
 
-export function matchesInclude(name: string, include?: string[]): boolean {
+/**
+ * Whether one asset is in scope.
+ *
+ * Exact by default, because a name that came from a picker is a choice, not a
+ * pattern: asking for KidStart and getting KidStartBilling and KidStartCore as
+ * well is the opposite of narrowing a sync. Substring stays available for a
+ * profile that deliberately holds a prefix like `Claims_`.
+ */
+export function matchesInclude(
+  name: string,
+  include?: string[],
+  mode: IncludeMatch = "exact",
+): boolean {
   if (!include || include.length === 0) return true;
   const lower = name.toLowerCase();
-  return include.some((i) => lower.includes(i.toLowerCase()));
+  return include.some((entry) => {
+    const wanted = entry.trim().toLowerCase();
+    if (wanted.length === 0) return false;
+    return mode === "substring" ? lower.includes(wanted) : lower === wanted;
+  });
 }
 
 export function emptyPortfolio(profile: ConnectionProfile, modules: OmlModule[]): Portfolio {

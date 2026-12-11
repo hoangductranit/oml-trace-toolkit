@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Database,
   ExternalLink,
@@ -81,6 +81,29 @@ interface Profile {
 /** What the person says these files are, when the file itself cannot prove it. */
 type DeclaredPlatform = "auto" | "ODC" | "O11";
 
+/** One thing an environment holds, before any of it is read. */
+interface AssetRow {
+  key: string;
+  name: string;
+  platform: string;
+  kind?: string;
+  description?: string;
+}
+
+interface AssetCatalog {
+  listable: boolean;
+  assets: AssetRow[];
+  notes?: string[];
+  warnings?: string[];
+  hint?: string;
+}
+
+/** What a person chose to read, and whether to follow its references. */
+interface SyncScope {
+  include: string[];
+  withDependencies: boolean;
+}
+
 const SOURCE_LABEL: Record<SecretStatus["source"], string> = {
   environment: "from the environment",
   stored: "stored on this machine",
@@ -160,17 +183,24 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
     });
   }
 
-  async function sync(profile: Profile) {
+  async function sync(profile: Profile, scope: SyncScope) {
     const result = await act(profile.id, () =>
       postJson<{
         progress?: string[];
         warnings?: string[];
         modules?: unknown[];
         findings?: number;
-      }>("/api/hub/sync", { id: profile.id }),
+      }>("/api/hub/sync", {
+        id: profile.id,
+        include: scope.include.length > 0 ? scope.include : undefined,
+        withDependencies: scope.withDependencies,
+      }),
     );
     if (result) {
       setLog([
+        scope.include.length > 0
+          ? `Synced ${scope.include.join(", ")}${scope.withDependencies ? " and what they reference" : " only"}.`
+          : "Synced everything this connection lists.",
         ...(result.progress ?? []),
         ...(result.warnings ?? []),
         `${result.findings ?? 0} findings after sync.`,
@@ -545,7 +575,7 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
                   key={profile.id}
                   profile={profile}
                   busy={busy}
-                  onSync={() => void sync(profile)}
+                  onSync={(scope) => void sync(profile, scope)}
                   onSaved={() => void reload()}
                   act={act}
                 />
@@ -645,6 +675,216 @@ export function SyncTab({ onChanged }: { onChanged: () => Promise<void> }) {
   );
 }
 
+/**
+ * Picks what a sync reads.
+ *
+ * The environment is listed first — names, kinds and keys only, nothing of the
+ * contents — and nothing is read until something is chosen. "What they
+ * reference" is on by default because an app read without its libraries shows
+ * every real reference as unresolved, which looks like a finding and is not one.
+ */
+function ScopePicker({
+  profile,
+  busy,
+  onSync,
+  onCancel,
+  act,
+}: {
+  profile: Profile;
+  busy: string | null;
+  onSync: (scope: SyncScope) => void;
+  onCancel: () => void;
+  act: <T>(id: string, run: () => Promise<T>) => Promise<T | undefined>;
+}) {
+  const [catalog, setCatalog] = useState<AssetCatalog | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [filter, setFilter] = useState("");
+  const [typed, setTyped] = useState("");
+  const [withDependencies, setWithDependencies] = useState(true);
+  const [listed, setListed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void act(`${profile.id}-assets`, async () => {
+      const answer = await postJson<AssetCatalog>("/api/hub/sync/assets", { id: profile.id });
+      if (live) {
+        setCatalog(answer);
+        setListed(true);
+      }
+      return answer;
+    }).then(() => {
+      if (live) setListed(true);
+    });
+    return () => {
+      live = false;
+    };
+    // The listing is per connection and is re-read when the panel is reopened.
+  }, [profile.id, act]);
+
+  const assets = catalog?.assets ?? [];
+  const visible = assets.filter((asset) =>
+    filter.trim().length === 0
+      ? true
+      : `${asset.name} ${asset.kind ?? ""} ${asset.description ?? ""}`
+          .toLowerCase()
+          .includes(filter.trim().toLowerCase()),
+  );
+  const typedNames = typed
+    .split(/[\n,]/)
+    .map((name) => name.trim())
+    .filter((name) => name.length > 0);
+  const include = catalog?.listable === false ? typedNames : chosen;
+
+  function toggle(name: string) {
+    setChosen((current) =>
+      current.includes(name) ? current.filter((n) => n !== name) : [...current, name],
+    );
+  }
+
+  const loading = busy === `${profile.id}-assets` || (!listed && !catalog);
+
+  return (
+    <div className="bg-muted/40 space-y-3 rounded-md border p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="text-sm font-medium">What should this sync read?</p>
+          <p className="text-muted-foreground text-xs">
+            {loading
+              ? "Listing the environment. Only names and kinds are read at this point."
+              : catalog?.listable === false
+                ? "This connection has no listing, so name the modules you want."
+                : `${assets.length} asset(s) available. Nothing is read until you choose.`}
+          </p>
+        </div>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+
+      {loading ? (
+        <p className="text-muted-foreground flex items-center gap-2 text-xs">
+          <Loader2 className="size-3.5 animate-spin" /> asking {profile.host ?? profile.mcpUrl}…
+        </p>
+      ) : catalog?.listable === false ? (
+        <div className="space-y-2">
+          <Label htmlFor={`names-${profile.id}`} className="text-xs">
+            Module names, one per line
+          </Label>
+          <textarea
+            id={`names-${profile.id}`}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+            rows={4}
+            className="border-input bg-background w-full rounded-md border px-3 py-2 font-mono text-xs"
+            placeholder={"Claims_CS\nClaims_BL"}
+          />
+          <p className="text-muted-foreground text-xs">{catalog?.hint}</p>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              placeholder="Filter by name or kind"
+              className="h-8 max-w-xs text-xs"
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setChosen(visible.map((asset) => asset.name))}
+            >
+              Select {filter.trim().length > 0 ? "these" : "all"}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setChosen([])}>
+              Clear
+            </Button>
+          </div>
+
+          <ul className="max-h-64 space-y-1 overflow-auto pr-1">
+            {visible.map((asset) => (
+              <li key={asset.key}>
+                <label className="hover:bg-muted/60 flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={chosen.includes(asset.name)}
+                    onChange={() => toggle(asset.name)}
+                  />
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-2 text-sm">
+                      {asset.name}
+                      {asset.kind ? (
+                        <Badge variant="outline" className="text-[10px]">
+                          {asset.kind}
+                        </Badge>
+                      ) : null}
+                    </span>
+                    {asset.description ? (
+                      <span className="text-muted-foreground block truncate text-xs">
+                        {asset.description}
+                      </span>
+                    ) : null}
+                  </span>
+                </label>
+              </li>
+            ))}
+            {visible.length === 0 ? (
+              <li className="text-muted-foreground px-2 py-1.5 text-xs">
+                Nothing matches {filter}.
+              </li>
+            ) : null}
+          </ul>
+        </>
+      )}
+
+      {catalog?.warnings?.length ? (
+        <ul className="text-muted-foreground space-y-1 text-xs">
+          {catalog.warnings.map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
+      ) : null}
+
+      <label className="flex items-start gap-2 text-xs">
+        <input
+          type="checkbox"
+          className="mt-0.5"
+          checked={withDependencies}
+          onChange={(event) => setWithDependencies(event.target.checked)}
+        />
+        <span>
+          <span className="text-foreground font-medium">Also read what they reference</span>
+          <span className="text-muted-foreground block">
+            Follows each chosen asset&apos;s references outward, up to three rounds, so the libraries
+            it consumes come in too. Without them, every real reference shows as unresolved.
+          </span>
+        </span>
+      </label>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          disabled={include.length === 0 || busy === profile.id}
+          onClick={() => onSync({ include, withDependencies })}
+        >
+          {busy === profile.id ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+          Sync {include.length > 0 ? `${include.length} selected` : "selection"}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy === profile.id}
+          onClick={() => onSync({ include: [], withDependencies: false })}
+          title="Read every asset this connection lists"
+        >
+          Sync everything
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function ConnectionRow({
   profile,
   busy,
@@ -654,10 +894,11 @@ function ConnectionRow({
 }: {
   profile: Profile;
   busy: string | null;
-  onSync: () => void;
+  onSync: (scope: SyncScope) => void;
   onSaved: () => void;
   act: <T>(id: string, run: () => Promise<T>) => Promise<T | undefined>;
 }) {
+  const [scopeOpen, setScopeOpen] = useState(false);
   const signInHelp = profile.connector.signIn;
   const signedIn = profile.signInState?.signedIn ?? false;
   const needsCredentials = signInHelp ? !signedIn : profile.missingSecrets.length > 0;
@@ -767,14 +1008,14 @@ function ConnectionRow({
           <Button
             size="sm"
             variant={needsCredentials ? "ghost" : "secondary"}
-            onClick={onSync}
+            onClick={() => setScopeOpen((value) => !value)}
             disabled={busy === profile.id || needsCredentials}
             title={
               needsCredentials
                 ? signInHelp
                   ? "Sign in to this tenant first"
                   : "Enter this connection's credentials first"
-                : "Read this environment"
+                : "Choose what to read from this environment"
             }
           >
             {busy === profile.id ? <Loader2 className="animate-spin" /> : <RefreshCw />}
@@ -796,6 +1037,19 @@ function ConnectionRow({
           </Button>
         </div>
       </div>
+
+      {scopeOpen && !needsCredentials ? (
+        <ScopePicker
+          profile={profile}
+          busy={busy}
+          act={act}
+          onCancel={() => setScopeOpen(false)}
+          onSync={(scope) => {
+            setScopeOpen(false);
+            onSync(scope);
+          }}
+        />
+      ) : null}
 
       {open && signInHelp ? (
         <div className="bg-muted/40 space-y-3 rounded-md border p-3">
