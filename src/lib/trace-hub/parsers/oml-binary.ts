@@ -1,0 +1,182 @@
+import crypto from "node:crypto";
+import zlib from "node:zlib";
+import type { ExtractionGap, OmlModule, Platform } from "../types";
+import { looksLikeXml } from "./xml";
+import { emptyModule, inferKindFromName, inferLayerFromName } from "./module-shell";
+import { buildModuleFromFragments } from "./oml-fragments";
+
+/**
+ * `.oml` is not a ZIP and not plain XML.
+ *
+ * The file starts with the ASCII magic `OML`, and the model inside is a set of
+ * compressed fragments (`UserActions.xml`, and dozens of others), parts of which
+ * are base64-wrapped or encrypted. OutSystems does not publish the layout, and the
+ * Forge components that used to expand it (OML2XML, OML Utilities) were withdrawn.
+ *
+ * So this reader is deliberately honest: it verifies the magic, reads whatever
+ * header and fragment text it can decompress, and records an extraction gap for
+ * whatever it cannot. It never guesses a model it did not read. For full
+ * node-level depth the hub asks you to sync through Service Studio's MCP server
+ * or to import a generated-source package instead.
+ */
+export const OML_MAGIC = "OML";
+
+export interface OmlFragment {
+  name: string;
+  text: string;
+  /** Offset the fragment was recovered from, useful when reporting gaps. */
+  offset: number;
+}
+
+export interface OmlInspection {
+  magicOk: boolean;
+  byteLength: number;
+  digest: string;
+  headerText?: string;
+  platformHint?: Platform;
+  versionHint?: string;
+  fragments: OmlFragment[];
+  /** Printable strings recovered from the undecoded remainder. */
+  strings: string[];
+  gaps: ExtractionGap[];
+}
+
+const ZLIB_HEADERS = [0x78_01, 0x78_5e, 0x78_9c, 0x78_da];
+
+function tryInflate(buf: Buffer, offset: number): Buffer | undefined {
+  const slice = buf.subarray(offset);
+  for (const fn of [zlib.inflateSync, zlib.inflateRawSync, zlib.gunzipSync]) {
+    try {
+      const out = fn(slice);
+      if (out.length > 0) return out;
+    } catch {
+      /* not a stream at this offset */
+    }
+  }
+  return undefined;
+}
+
+function printableStrings(buf: Buffer, min = 6, limit = 4000): string[] {
+  const out: string[] = [];
+  let current: number[] = [];
+  for (const byte of buf) {
+    if (byte >= 0x20 && byte <= 0x7e) {
+      current.push(byte);
+    } else {
+      if (current.length >= min) out.push(Buffer.from(current).toString("latin1"));
+      current = [];
+      if (out.length >= limit) break;
+    }
+  }
+  if (current.length >= min && out.length < limit) out.push(Buffer.from(current).toString("latin1"));
+  return out;
+}
+
+/** Splits a decoded blob into the named fragments OutSystems stores it as. */
+function splitFragments(text: string, offset: number): OmlFragment[] {
+  const fragments: OmlFragment[] = [];
+  const fragmentRe = /<([A-Za-z][\w.]*)\s+[^>]*?xmlns[^>]*?>[\s\S]*?<\/\1>/g;
+  let m: RegExpExecArray | null;
+  while ((m = fragmentRe.exec(text))) {
+    fragments.push({ name: `${m[1]}.xml`, text: m[0], offset });
+  }
+  if (fragments.length === 0 && looksLikeXml(text)) {
+    const root = /^\s*(?:<\?xml[^>]*\?>\s*)?<([A-Za-z][\w.]*)/.exec(text);
+    fragments.push({ name: `${root?.[1] ?? "Fragment"}.xml`, text, offset });
+  }
+  return fragments;
+}
+
+export function inspectOmlBinary(buf: Buffer): OmlInspection {
+  const magicOk = buf.subarray(0, 3).toString("latin1") === OML_MAGIC;
+  const digest = crypto.createHash("sha256").update(buf).digest("hex").slice(0, 16);
+  const gaps: ExtractionGap[] = [];
+  const fragments: OmlFragment[] = [];
+
+  const headerText = printableStrings(buf.subarray(0, 512), 4, 12).join(" ").trim() || undefined;
+  const versionHint = /\b(1[01]\.\d+\.\d+(?:\.\d+)?)\b/.exec(headerText ?? "")?.[1];
+
+  // Fragment streams are zlib-framed; scan for frame headers and decode each one.
+  const seen = new Set<string>();
+  for (let i = 3; i < buf.length - 2; i++) {
+    const header = buf.readUInt16BE(i);
+    if (!ZLIB_HEADERS.includes(header)) continue;
+    const decoded = tryInflate(buf, i);
+    if (!decoded || decoded.length < 32) continue;
+    const text = decoded.toString("utf8");
+    if (!looksLikeXml(text) && !text.includes("<")) continue;
+    for (const fragment of splitFragments(text, i)) {
+      const key = `${fragment.name}:${fragment.text.length}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      fragments.push(fragment);
+    }
+    i += Math.max(1, Math.floor(decoded.length / 64));
+  }
+
+  const strings = printableStrings(buf).filter((s) => /[A-Za-z]{4}/.test(s));
+
+  if (!magicOk) {
+    gaps.push({
+      area: "file header",
+      reason: `expected the ASCII magic "${OML_MAGIC}" at offset 0`,
+      remedy: "Confirm this is a module export (.oml) and not an application package (.oap/.osp).",
+    });
+  }
+  if (fragments.length === 0) {
+    gaps.push({
+      area: "model fragments",
+      reason:
+        "no readable XML fragment could be decompressed; this module's fragments are encrypted or stored in a layout this reader does not decode",
+      remedy:
+        "Sync the module through Service Studio's MCP server (O11) or the ODC APIs, or import a generated-source package, to get screens, logic and embedded code.",
+    });
+  }
+
+  return {
+    magicOk,
+    byteLength: buf.length,
+    digest,
+    headerText,
+    versionHint,
+    platformHint: versionHint?.startsWith("11.") ? "O11" : undefined,
+    fragments,
+    strings,
+    gaps,
+  };
+}
+
+export interface OmlParseOptions {
+  name: string;
+  platform?: Platform;
+  app?: string;
+  sourcePath?: string;
+}
+
+export function parseOmlBinary(buf: Buffer, opts: OmlParseOptions): OmlModule {
+  const inspection = inspectOmlBinary(buf);
+  const platform = opts.platform ?? inspection.platformHint ?? "O11";
+
+  const base = emptyModule({
+    key: `oml:${inspection.digest}`,
+    name: opts.name,
+    platform,
+    kind: inferKindFromName(opts.name),
+    layer: inferLayerFromName(opts.name),
+    app: opts.app,
+    sourceKind: "oml-binary",
+    sourcePath: opts.sourcePath,
+  });
+
+  base.digest = inspection.digest;
+  base.sizeBytes = inspection.byteLength;
+  base.extractionGaps = inspection.gaps;
+
+  if (inspection.fragments.length > 0) {
+    return buildModuleFromFragments(
+      base,
+      inspection.fragments.map((f) => ({ name: f.name, xml: f.text })),
+    );
+  }
+  return base;
+}
