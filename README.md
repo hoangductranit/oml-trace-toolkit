@@ -9,7 +9,7 @@ It does three things:
 
 1. **Reads your modules** — logic flows, entities, screens, actions, roles, REST endpoints, SQL
    queries, aggregates, CSS, and the JavaScript inside modules — into one cross-module model.
-2. **Audits them** with 101 deterministic rules across architecture, logic, SQL, CSS, JavaScript,
+2. **Audits them** with 106 deterministic rules across architecture, logic, SQL, CSS, JavaScript,
    security, and the things people usually forget (empty states, indexes, audit trails,
    descriptions).
 3. **Investigates an issue you describe in plain words.** You say what users report; it ranks the
@@ -42,7 +42,7 @@ modules the hub could only read in part.
 | --- | --- |
 | Investigate an issue | "Users say deleting a claim also deletes the claimant" → ranked causes, each with its cross-module path, its assumptions and how to verify it |
 | Overview | What the cache holds, findings by severity and area, what could not be read, and what this analysis would have cost as a prompt |
-| Audit findings | All 101 rules' output, filterable by severity, area and module, each with the code and the fix |
+| Audit findings | All 106 rules' output, filterable by severity, area and module, each with the code and the fix |
 | Architecture | Module dependencies drawn by layer, with upward references and cycles marked, plus the share of the model and the risk each module carries |
 | Flows | Any screen, block or action: its flow step by step, an inspector for the selected step (SQL, aggregate, JavaScript, entity operations, role checks), and every entry point that reaches it |
 | Data model | Entities, attributes, indexes, foreign keys with their delete rules, and every read and write of each entity across modules |
@@ -193,12 +193,46 @@ uploaded file itself was never written to disk, so nothing else of it remains. `
 and `hub remove --imported` do the same from a terminal. A reference from another module to a removed
 one is left alone on purpose: the dependency is still real, and the graph shows it as unresolved.
 
+## Two platforms, two architecture models
+
+The audit judges each platform by the model that platform actually has, and never by the other's.
+
+**OutSystems 11 follows the Architecture Canvas.** A module belongs to a layer — end-user,
+orchestration, core, foundation, plus library and theme as support roles — and a module may only
+consume modules below it. The layer rules (`ARCH001`, `ARCH003`, `ARCH004`, `ARCH007`, `ARCH010`,
+`ARCH013`) run on O11 modules only.
+
+**ODC has no Canvas. It has apps and libraries**, and the coupling rules follow from what each one
+is:
+
+| Reference | Coupling | What the audit says |
+| --- | --- | --- |
+| App → library | **Strong, by design** | Nothing. This is how reuse is meant to happen in ODC. `ODC003` notes the cost once several apps share a library's *entities*: they are all bound to that data model, so a breaking change republishes all of them |
+| App → app | **Must stay loose** | `ODC001`. Two apps are separate deployable units; a direct element reference ties their releases together. Share through a library, or integrate over an exposed REST API or an event |
+| Library → app | **Never** | `ODC002`. It inverts what a library is for, and neither asset can be published on its own |
+
+So an ODC asset is never asked which layer it is in, is never told its name should end in `_CS`, and
+never collects a Canvas finding. Its role comes from its kind — app (web), app (mobile), agentic app,
+library, mobile library — and nothing else. The dependency graph follows the same split: a red arrow
+means wrong *for that platform*, which is up the canvas on O11 and app-to-app on ODC, while an ODC
+app consuming a library is drawn plain.
+
+The rules that hold on both platforms stay on both: reference cycles, a reference that crosses O11
+and ODC, a publicly writable entity, a module doing too much, an orphan, the same entity owned twice.
+
 ## What the audit looks for
 
-101 rules, every one of them a pattern over the local model, with a stable id you can cite in a review:
+106 rules, every one of them a pattern over the local model, with a stable id you can cite in a review:
 
-- **Architecture (ARCH)** — upward references, reference cycles, cross-platform references, entities
-  outside their layer, publicly writable entities, god modules, orphans, duplicate entity homes.
+- **Architecture, OutSystems 11 (ARCH)** — the Architecture Canvas: upward references, entities
+  outside their layer, screens in a service module, a foundation module that depends on business
+  logic, and the module whose name says nothing about its layer.
+- **Architecture, ODC (ODC)** — ODC's own model, apps and libraries: an app consuming another app's
+  elements, a library that depends on an app, a library's data model shared across several apps, an
+  app with no screens that is really a library, a mobile library consumed by something that is not a
+  mobile app.
+- **Architecture, both (ARCH)** — reference cycles, references that cross O11 and ODC, publicly
+  writable entities, god modules, orphans, duplicate entity homes.
 - **Logic (LOG)** — queries inside loops, missing record limits, absent exception handling,
   uncommitted timers, unreachable and dead-end flows, client-side writes, unused public logic.
 - **SQL** — `Expand Inline` injection, concatenated parameters, `SELECT *`, leading-wildcard `LIKE`,
@@ -217,7 +251,7 @@ one is left alone on purpose: the dependency is still real, and the graph shows 
 
 ```
 connectors ──┐
-files ───────┼──► parsers ──► one cross-module model ──► SQLite + FTS5 cache ──┬──► audit (101 rules)
+files ───────┼──► parsers ──► one cross-module model ──► SQLite + FTS5 cache ──┬──► audit (106 rules)
              │                 (entities, flows, code)      (.oml-hub/)        ├──► investigator
              └── snapshots                                                     ├──► web hub
                                                                                └──► CLI (Node, Python)
@@ -233,7 +267,7 @@ plane, and costs nothing.
 ```bash
 npm run typecheck
 npm run lint
-npm test          # 118 tests: parsers, cache, graph, audit, investigator, sign-in, CLI
+npm test          # 134 tests: parsers, cache, graph, audit, investigator, sign-in, CLI
 npm run build
 ```
 

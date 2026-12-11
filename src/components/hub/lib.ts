@@ -53,6 +53,7 @@ export const LAYER_CLASS: Record<string, string> = {
   Core: "bg-emerald-500/15 text-emerald-700 ring-emerald-500/30 dark:text-emerald-300",
   Foundation: "bg-amber-500/15 text-amber-700 ring-amber-500/30 dark:text-amber-300",
   Library: "bg-zinc-500/15 text-zinc-700 ring-zinc-500/30 dark:text-zinc-300",
+  App: "bg-sky-500/15 text-sky-700 ring-sky-500/30 dark:text-sky-300",
   Theme: "bg-pink-500/15 text-pink-700 ring-pink-500/30 dark:text-pink-300",
   Unknown: "bg-zinc-500/10 text-zinc-600 ring-zinc-500/20 dark:text-zinc-400",
 };

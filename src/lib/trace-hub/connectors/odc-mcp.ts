@@ -17,7 +17,7 @@ import type {
   ScreenEl,
   Structure,
 } from "../types";
-import { emptyModule, inferLayerFromName } from "../parsers/module-shell";
+import { emptyModule, odcLayerFor } from "../parsers/module-shell";
 import { ODC_ASSET_LABEL, odcAssetKindFromType } from "../parsers/platform-detect";
 import { McpSession, pickTool, rowsOf, type McpTool } from "./mcp-client";
 import { accessTokenFor, markUsed, readSignIn } from "./oauth-store";
@@ -192,7 +192,7 @@ export const odcMcpConnector: Connector = {
         name: app.name,
         platform: "ODC",
         kind,
-        layer: inferLayerFromName(app.name),
+        layer: odcLayerFor(kind),
         app: app.name,
         sourceKind: "odc-mcp",
       });

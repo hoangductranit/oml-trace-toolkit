@@ -42,7 +42,12 @@ export interface GraphElement {
   screen?: ScreenEl;
 }
 
-/** Layer order, so "consumer sits below producer" is a numeric comparison. */
+/**
+ * Architecture Canvas order, so "consumer sits below producer" is a numeric
+ * comparison. ODC's App has no rank: it is not a Canvas layer, and ranking it
+ * would invite the Canvas rules to judge an ODC asset by a model it does not
+ * follow.
+ */
 const LAYER_RANK: Record<LayerRole, number> = {
   EndUser: 5,
   Orchestration: 4,
@@ -50,11 +55,43 @@ const LAYER_RANK: Record<LayerRole, number> = {
   Foundation: 2,
   Library: 1,
   Theme: 1,
+  App: 0,
   Unknown: 0,
 };
 
 export function layerRank(layer: LayerRole): number {
   return LAYER_RANK[layer] ?? 0;
+}
+
+/** The part of a module this judgement needs, so a graph node works too. */
+export interface ReferenceEnd {
+  platform: string;
+  kind: string;
+  layer: LayerRole;
+}
+
+/**
+ * Whether a reference points the wrong way for its platform's own model.
+ *
+ * OutSystems 11 follows the Architecture Canvas, so wrong means up the layer
+ * stack. ODC has no Canvas: a reference is wrong when it runs between two apps,
+ * which are meant to stay loosely coupled, or from a library to an app, which
+ * inverts what a library is for. An app consuming a library is the dependency
+ * ODC is designed around and is never wrong.
+ */
+export function referenceIsWrongWay(consumer: ReferenceEnd, producer: ReferenceEnd): boolean {
+  if (consumer.platform !== producer.platform) return true;
+
+  if (consumer.platform === "ODC") {
+    const isLibrary = (end: ReferenceEnd) =>
+      end.kind === "ODCLibrary" || end.kind === "ODCMobileLibrary" || end.layer === "Library";
+    if (isLibrary(producer)) return false;
+    return true;
+  }
+
+  const consumerRank = layerRank(consumer.layer);
+  const producerRank = layerRank(producer.layer);
+  return consumerRank > 0 && producerRank > 0 && producerRank > consumerRank;
 }
 
 export function refKey(ref: ElementRef): string {

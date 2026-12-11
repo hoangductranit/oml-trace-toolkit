@@ -8,15 +8,156 @@ import { makeFinding } from "../finding";
  * These are the findings a single module cannot produce: a reference that points
  * up the layer stack, a cycle between two modules, an end-user module reaching
  * straight into a core entity, a reference that crosses O11 and ODC.
+ *
+ * The two platforms are judged by their own models. OutSystems 11 follows the
+ * Architecture Canvas, so the layer rules below run on O11 modules only. ODC has
+ * no Canvas: it has apps and libraries, where an app consuming a library is a
+ * deliberate strong dependency and two apps are meant to stay loosely coupled.
+ * Those are the ODC rules, and neither set is ever applied to the other
+ * platform — a Canvas finding against an ODC app would be noise about a rule
+ * that platform does not have.
  */
 const LARGE_MODULE_ELEMENTS = 120;
 const WIDE_FAN_OUT_MODULES = 4;
+
+/** "1 entity", "3 entities" — a count a reviewer can read out loud. */
+const plural = (count: number, one: string, many: string) =>
+  `${count} ${count === 1 ? one : many}`;
+
+const ODC_LIBRARY_KINDS = ["ODCLibrary", "ODCMobileLibrary"];
+const isOdcLibrary = (mod: { platform: string; kind: string }) =>
+  mod.platform === "ODC" && ODC_LIBRARY_KINDS.includes(mod.kind);
+const isOdcApp = (mod: { platform: string; kind: string }) =>
+  mod.platform === "ODC" && !ODC_LIBRARY_KINDS.includes(mod.kind);
+
+/**
+ * ODC's own architecture model: apps and libraries.
+ *
+ * An app is a deployable unit of its own. A library exists to be consumed, and
+ * consuming one is a compile-time dependency: strong on purpose, and the way
+ * reuse is meant to happen. Two apps, on the other hand, should stay loosely
+ * coupled — an exposed REST API, an event, a workflow — because a direct
+ * element reference between them ties their releases together and removes the
+ * independence that made them separate apps.
+ *
+ * None of this is the Architecture Canvas, and none of these rules looks at a
+ * layer.
+ */
+function odcRules(graph: TraceGraph): Finding[] {
+  const findings: Finding[] = [];
+  const libraryConsumers = new Map<string, string[]>();
+
+  for (const mod of graph.modules) {
+    if (mod.platform !== "ODC") continue;
+
+    for (const dep of mod.dependencies) {
+      const producer = graph.moduleByName.get(dep.module.toLowerCase());
+      if (!producer || producer.platform !== "ODC") continue;
+
+      /* ODC001: one app consuming another app's elements */
+      if (isOdcApp(mod) && isOdcApp(producer)) {
+        findings.push(
+          makeFinding({
+            ruleId: "ODC001",
+            category: "Architecture",
+            severity: "High",
+            title: `${mod.name} consumes elements from the app ${producer.name}`,
+            detail:
+              "Two ODC apps are separate deployable units, and they are meant to stay loosely coupled. A direct element reference makes this a strong dependency: the two apps have to be released together, a breaking change in one breaks the other, and neither can be retired on its own.",
+            remediation: `Keep the coupling loose: move the shared element into a library both apps consume, or have ${producer.name} expose it as a REST API or an event that ${mod.name} calls at runtime.`,
+            module: mod.name,
+            evidence: [`from ${producer.name}: ${(dep.elements ?? []).join(", ") || "elements not named"}`],
+          }),
+        );
+      }
+
+      /* ODC002: a library that depends on an app */
+      if (isOdcLibrary(mod) && isOdcApp(producer)) {
+        findings.push(
+          makeFinding({
+            ruleId: "ODC002",
+            category: "Architecture",
+            severity: "Critical",
+            title: `The library ${mod.name} depends on the app ${producer.name}`,
+            detail:
+              "A library is consumed by apps, so it must not depend on one. This inverts the dependency: the library cannot be reused anywhere this app is not deployed, and the two can no longer be published independently.",
+            remediation: `Pass what ${mod.name} needs in as parameters, or move the shared part out of ${producer.name} into a library that both can consume.`,
+            module: mod.name,
+            evidence: [`from ${producer.name}: ${(dep.elements ?? []).join(", ") || "elements not named"}`],
+          }),
+        );
+      }
+
+      /* ODC005: a mobile library consumed by something that is not mobile */
+      if (producer.kind === "ODCMobileLibrary" && mod.kind !== "ODCMobileApp") {
+        findings.push(
+          makeFinding({
+            ruleId: "ODC005",
+            category: "Architecture",
+            severity: "High",
+            title: `${mod.name} consumes the mobile library ${producer.name}`,
+            detail:
+              "A mobile library carries mobile-only elements, so only a mobile app can consume it. A reference from anything else cannot resolve, which means either the asset kinds are not what the hub read or this reference is stale.",
+            remediation: `Move the shared element into a plain library if both kinds need it, or make ${mod.name} a mobile app if it really is one.`,
+            module: mod.name,
+            evidence: [`${mod.kind} consuming ${producer.kind}`],
+          }),
+        );
+      }
+
+      if (isOdcLibrary(producer) && isOdcApp(mod)) {
+        libraryConsumers.set(producer.name, [...(libraryConsumers.get(producer.name) ?? []), mod.name]);
+      }
+    }
+
+    /* ODC004: an app with no UI that other assets consume is a library */
+    const consumers = [...(graph.moduleConsumers.get(mod.name) ?? [])];
+    if (isOdcApp(mod) && mod.screens.length === 0 && consumers.length > 0) {
+      findings.push(
+        makeFinding({
+          ruleId: "ODC004",
+          category: "Architecture",
+          severity: "Medium",
+          title: `${mod.name} is an app with no screens, consumed by ${plural(consumers.length, "other asset", "other assets")}`,
+          detail:
+            "This asset is only used for its logic or data, which is what a library is for. As an app it is a separate deployable with its own lifecycle, so consumers depend on something that is released as if it had users of its own.",
+          remediation: "Make it a library, so the dependency is the strong, intended kind and the asset is versioned for reuse.",
+          module: mod.name,
+          evidence: consumers,
+        }),
+      );
+    }
+  }
+
+  /* ODC003: a library's data model shared across several apps */
+  for (const [library, consumers] of libraryConsumers) {
+    const producer = graph.moduleByName.get(library.toLowerCase());
+    const unique = [...new Set(consumers)];
+    if (!producer || unique.length < 2 || producer.entities.length === 0) continue;
+    findings.push(
+      makeFinding({
+        ruleId: "ODC003",
+        category: "Architecture",
+        severity: "Medium",
+        title: `${unique.length} apps share ${plural(producer.entities.length, "entity", "entities")} through the library ${library}`,
+        detail:
+          "Consuming a library is a strong dependency by design, and entities make it the strongest kind: every one of these apps is bound to this data model, and a breaking change forces all of them to be republished together.",
+        remediation: `Keep ${library}'s entities and their public actions stable, change them additively, and republish every consumer deliberately. Where one app needs a model of its own, give it its own entity rather than widening this one.`,
+        module: library,
+        evidence: unique,
+      }),
+    );
+  }
+
+  return findings;
+}
 
 export function architectureRules(graph: TraceGraph): Finding[] {
   const findings: Finding[] = [];
 
   for (const mod of graph.modules) {
     const consumerRank = layerRank(mod.layer);
+    const canvas = mod.platform === "O11";
 
     for (const dep of mod.dependencies) {
       const producer = graph.moduleByName.get(dep.module.toLowerCase());
@@ -24,7 +165,7 @@ export function architectureRules(graph: TraceGraph): Finding[] {
 
       /* ARCH001: a reference that points up the layer stack */
       const producerRank = layerRank(producer.layer);
-      if (consumerRank > 0 && producerRank > 0 && producerRank > consumerRank) {
+      if (canvas && consumerRank > 0 && producerRank > 0 && producerRank > consumerRank) {
         findings.push(
           makeFinding({
             ruleId: "ARCH001",
@@ -43,6 +184,7 @@ export function architectureRules(graph: TraceGraph): Finding[] {
 
       /* ARCH003: an end-user module reading a core entity directly */
       if (
+        canvas &&
         mod.layer === "EndUser" &&
         dep.kind === "Entity" &&
         ["Core", "Foundation"].includes(producer.layer)
@@ -83,6 +225,7 @@ export function architectureRules(graph: TraceGraph): Finding[] {
 
       /* ARCH013: a foundation module that depends on business logic */
       if (
+        canvas &&
         mod.layer === "Foundation" &&
         !["Foundation", "Library", "Theme", "Unknown"].includes(producer.layer)
       ) {
@@ -102,7 +245,7 @@ export function architectureRules(graph: TraceGraph): Finding[] {
     }
 
     /* ARCH004: no layer could be determined from the name */
-    if (mod.layer === "Unknown") {
+    if (canvas && mod.layer === "Unknown") {
       findings.push(
         makeFinding({
           ruleId: "ARCH004",
@@ -139,13 +282,13 @@ export function architectureRules(graph: TraceGraph): Finding[] {
     }
 
     /* ARCH007: entities declared outside the core layer */
-    if (mod.entities.length > 0 && ["EndUser", "Orchestration"].includes(mod.layer)) {
+    if (canvas && mod.entities.length > 0 && ["EndUser", "Orchestration"].includes(mod.layer)) {
       findings.push(
         makeFinding({
           ruleId: "ARCH007",
           category: "Architecture",
           severity: "Medium",
-          title: `${mod.name} (${mod.layer}) owns ${mod.entities.length} entity(ies)`,
+          title: `${mod.name} (${mod.layer}) owns ${plural(mod.entities.length, "entity", "entities")}`,
           detail:
             "Data belongs in a core module. Entities in a screen or orchestration module cannot be reused and are deleted with the UI that happened to need them.",
           remediation: `Move ${mod.entities.map((e) => e.name).join(", ")} into a core services module.`,
@@ -191,7 +334,11 @@ export function architectureRules(graph: TraceGraph): Finding[] {
     }
 
     /* ARCH010: UI in a module that is not an end-user module */
-    if (mod.screens.some((s) => s.kind === "Screen") && ["Core", "Foundation"].includes(mod.layer)) {
+    if (
+      canvas &&
+      mod.screens.some((s) => s.kind === "Screen") &&
+      ["Core", "Foundation"].includes(mod.layer)
+    ) {
       findings.push(
         makeFinding({
           ruleId: "ARCH010",
@@ -233,6 +380,8 @@ export function architectureRules(graph: TraceGraph): Finding[] {
       }
     }
   }
+
+  findings.push(...odcRules(graph));
 
   /* ARCH002: reference cycles */
   for (const cycle of graph.cycles) {

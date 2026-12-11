@@ -11,7 +11,7 @@ import {
 } from "./types";
 import type { OmlModule } from "../types";
 import { parseFile } from "../parsers";
-import { emptyModule, inferLayerFromName } from "../parsers/module-shell";
+import { emptyModule, odcLayerFor } from "../parsers/module-shell";
 import { ODC_ASSET_LABEL, odcAssetKindFromType } from "../parsers/platform-detect";
 
 /**
@@ -190,16 +190,17 @@ export const odcConnector: Connector = {
           warnings.push(`${name}: the package was downloaded but no module could be read from it.`);
         }
         for (const mod of parsed.modules) {
+          const kind = odcAssetKindFromType(pick(asset.type, asset.Type), name);
           modules.push({
             ...mod,
             key,
             platform: "ODC",
-            kind: odcAssetKindFromType(pick(asset.type, asset.Type), name),
+            kind,
             app: name,
             revision: revision ?? mod.revision,
             digest: digest ?? mod.digest,
             sourceKind: "odc-asset-repository",
-            layer: mod.layer === "Unknown" ? inferLayerFromName(mod.name) : mod.layer,
+            layer: odcLayerFor(kind),
           });
         }
       } catch (error) {
@@ -211,7 +212,7 @@ export const odcConnector: Connector = {
             name,
             platform: "ODC",
             kind: odcAssetKindFromType(pick(asset.type, asset.Type), name),
-            layer: inferLayerFromName(name),
+            layer: odcLayerFor(odcAssetKindFromType(pick(asset.type, asset.Type), name)),
             app: name,
             sourceKind: "odc-asset-repository",
           }),

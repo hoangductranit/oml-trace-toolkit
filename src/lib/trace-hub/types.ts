@@ -9,7 +9,14 @@
 
 export type Platform = "O11" | "ODC";
 
-/** Architecture Canvas layer, plus the two support roles the house pattern adds. */
+/**
+ * Where a module sits in its platform's own architecture model.
+ *
+ * The first four are Architecture Canvas layers and apply to OutSystems 11
+ * only, with Theme as the support role the house pattern adds. ODC has no
+ * Canvas: an ODC asset is an `App` or a `Library`, and that distinction is what
+ * governs coupling there, so the Canvas rules never run against one.
+ */
 export type LayerRole =
   | "EndUser"
   | "Orchestration"
@@ -17,6 +24,7 @@ export type LayerRole =
   | "Foundation"
   | "Library"
   | "Theme"
+  | "App"
   | "Unknown";
 
 export type ModuleKind =

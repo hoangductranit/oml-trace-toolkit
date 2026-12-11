@@ -4,7 +4,7 @@ import type { OmlModule, Portfolio } from "../types";
  * A small portfolio that stands in for a real sync, so the hub opens with data
  * and the test suite has a fixture with known defects.
  *
- * It is an O11 four-layer application (`_UI`, `_CW`, `_CS`, `_IS`) plus one ODC
+ * It is an O11 four-layer application (`_UI`, `_CW`, `_CS`, `_IS`) plus an ODC
  * app that reuses the same data, and it deliberately carries the defects the
  * analyzer is meant to catch: layer violations and a reference cycle, an inline
  * expanded SQL parameter, unbounded aggregates inside loops, a foreign key with
@@ -812,7 +812,8 @@ const claimsPortalOdc: OmlModule = {
   platform: "ODC",
   kind: "ODCApp",
   app: "Claims Portal",
-  layer: "EndUser",
+  // ODC has no Architecture Canvas: an asset is an app or a library.
+  layer: "App",
   description: "Claimant self-service portal on ODC.",
   revision: 12,
   digest: "demo-odc-12",
@@ -1021,11 +1022,163 @@ div > span > a { text-decoration: none !important; }`,
   hasGlobalExceptionHandler: false,
 };
 
+/**
+ * The ODC library the portal already references, so the ODC side of the demo
+ * shows the dependency ODC is built around: an app consuming a library, which is
+ * strong on purpose.
+ */
+const claimsSharedLib: OmlModule = {
+  key: "demo-odc-claims-shared",
+  name: "ClaimsShared_LIB",
+  displayName: "Claims Shared (ODC library)",
+  platform: "ODC",
+  kind: "ODCLibrary",
+  app: "Claims Shared",
+  layer: "Library",
+  description: "Reference data and formatting shared by the ODC claims apps.",
+  revision: 7,
+  digest: "demo-odc-lib-7",
+  sourceKind: "demo",
+  sizeBytes: 141_000,
+  extractionGaps: [],
+  dependencies: [],
+  entities: [
+    {
+      name: "ClaimReference",
+      isPublic: true,
+      isStatic: true,
+      exposeReadOnly: true,
+      attributes: [
+        { name: "Id", dataType: "Long Integer", isIdentifier: true, isMandatory: true },
+        { name: "Code", dataType: "Text", length: 20, isMandatory: true },
+        { name: "Label", dataType: "Text", length: 100 },
+      ],
+      indexes: [{ name: "IX_Code", attributes: ["Code"], isUnique: true }],
+      foreignKeys: [],
+    },
+  ],
+  structures: [],
+  screens: [],
+  actions: [
+    {
+      name: "FormatReference",
+      kind: "Server",
+      isPublic: true,
+      isFunction: true,
+      parameters: [
+        { name: "Code", dataType: "Text", direction: "In", isMandatory: true },
+        { name: "Formatted", dataType: "Text", direction: "Out" },
+      ],
+      variables: [],
+      nodes: [
+        { id: "lib-fmt-start", kind: "Start", label: "Start", line: 1, targets: ["lib-fmt-assign"] },
+        { id: "lib-fmt-assign", kind: "Assign", label: "Formatted", line: 2, targets: ["lib-fmt-end"] },
+        { id: "lib-fmt-end", kind: "End", label: "End", line: 3, targets: [] },
+      ],
+    },
+  ],
+  roles: [],
+  restEndpoints: [],
+  settings: [],
+  codeFragments: [],
+  hasGlobalExceptionHandler: true,
+};
+
+/**
+ * A second ODC app, which does both things the ODC rules care about: it consumes
+ * the shared library, and it reaches straight into the other app's entity. The
+ * first is the intended strong dependency; the second is the coupling two apps
+ * are supposed to avoid.
+ */
+const adjusterWorkbenchOdc: OmlModule = {
+  key: "demo-odc-adjuster-workbench",
+  name: "AdjusterWorkbench",
+  displayName: "Adjuster Workbench (ODC)",
+  platform: "ODC",
+  kind: "ODCApp",
+  app: "Adjuster Workbench",
+  layer: "App",
+  description: "Where adjusters work the claims the portal takes in.",
+  revision: 4,
+  digest: "demo-odc-wb-4",
+  lastModifiedBy: "dinh.tran",
+  lastModifiedAt: "2026-12-08T02:14:00Z",
+  sourceKind: "demo",
+  sizeBytes: 388_000,
+  extractionGaps: [],
+  dependencies: [
+    { module: "ClaimsShared_LIB", elements: ["ClaimReference", "FormatReference"], kind: "Mixed" },
+    { module: "ClaimsPortal", elements: ["PortalClaim"], kind: "Entity" },
+  ],
+  entities: [],
+  structures: [],
+  screens: [
+    {
+      name: "Workbench",
+      kind: "Screen",
+      flow: "MainFlow",
+      roles: ["Adjuster"],
+      widgets: [
+        { name: "ClaimTable", kind: "Table", bindsTo: "GetPortalClaims.List" },
+        { name: "RefreshButton", kind: "Button" },
+      ],
+      aggregates: [
+        {
+          name: "GetPortalClaims",
+          sources: ["PortalClaim"],
+          filters: ["PortalClaim.StatusLabel <> \"Closed\""],
+          maxRecords: 50,
+        },
+      ],
+      actions: ["Reassign"],
+      hasEmptyState: true,
+      hasLoadingState: true,
+      hasErrorHandling: true,
+      writesData: true,
+    },
+  ],
+  actions: [
+    {
+      name: "Reassign",
+      kind: "ScreenAction",
+      isPublic: false,
+      owner: "Workbench",
+      parameters: [{ name: "ClaimId", dataType: "Long Integer", direction: "In", isMandatory: true }],
+      variables: [],
+      nodes: [
+        { id: "wb-re-start", kind: "Start", label: "Start", line: 1, targets: ["wb-re-update"] },
+        {
+          id: "wb-re-update",
+          kind: "Assign",
+          label: "Set adjuster",
+          line: 2,
+          targets: ["wb-re-end"],
+          entityOps: [{ entity: "PortalClaim", entityModule: "ClaimsPortal", op: "Update" }],
+        },
+        { id: "wb-re-end", kind: "End", label: "End", line: 3, targets: [] },
+      ],
+    },
+  ],
+  roles: [{ name: "Adjuster", isPublic: false }],
+  restEndpoints: [],
+  settings: [],
+  codeFragments: [],
+  hasGlobalExceptionHandler: true,
+};
+
 export const DEMO_PORTFOLIO_ID = "demo";
 
 export function demoModules(): OmlModule[] {
   return JSON.parse(
-    JSON.stringify([claimsUi, claimsCw, claimsCs, claimsIs, claimsPortalOdc]),
+    JSON.stringify([
+      claimsUi,
+      claimsCw,
+      claimsCs,
+      claimsIs,
+      claimsPortalOdc,
+      claimsSharedLib,
+      adjusterWorkbenchOdc,
+    ]),
   ) as OmlModule[];
 }
 

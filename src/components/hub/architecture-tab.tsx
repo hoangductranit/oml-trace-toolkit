@@ -29,7 +29,7 @@ interface GraphEdge {
   kind: string;
   elements: string[];
   cyclic: boolean;
-  upward: boolean;
+  wrongWay: boolean;
   unresolved: boolean;
 }
 
@@ -39,7 +39,21 @@ interface GraphData {
   cycles: string[][];
 }
 
-const LAYER_ORDER = ["EndUser", "Orchestration", "Core", "Foundation", "Library", "Theme", "Unknown"];
+/**
+ * Top to bottom: consumers above producers. The first four are OutSystems 11
+ * Architecture Canvas layers; App and Library are ODC's own two kinds, which is
+ * the whole of ODC's model.
+ */
+const LAYER_ORDER = [
+  "EndUser",
+  "Orchestration",
+  "Core",
+  "Foundation",
+  "App",
+  "Library",
+  "Theme",
+  "Unknown",
+];
 const BOX_W = 168;
 const BOX_H = 62;
 const GAP_X = 34;
@@ -102,10 +116,13 @@ export function ArchitectureTab({
     <div className="space-y-6">
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium">Module dependencies by layer</CardTitle>
+          <CardTitle className="text-sm font-medium">Module dependencies</CardTitle>
           <CardDescription>
-            Consumers sit above their producers. A red arrow points the wrong way for the 4-layer
-            canvas, and a dashed one belongs to a reference cycle.
+            Consumers sit above their producers, and each platform is read by its own model:
+            OutSystems 11 by the Architecture Canvas, ODC by apps and libraries. A red arrow points
+            the wrong way for that model — up the canvas on O11, or between two ODC apps, which are
+            meant to stay loosely coupled. An ODC app consuming a library is the strong dependency
+            ODC is built around, so it is drawn plain. A dashed arrow belongs to a reference cycle.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -142,7 +159,7 @@ export function ArchitectureTab({
                 const from = layout.positions.get(edge.from);
                 const to = layout.positions.get(edge.to);
                 if (!from || !to) return null;
-                const bad = edge.upward || edge.cyclic;
+                const bad = edge.wrongWay || edge.cyclic;
                 const dim = hover !== null && hover !== edge.from && hover !== edge.to;
                 const x1 = from.x + BOX_W / 2;
                 const y1 = from.y;

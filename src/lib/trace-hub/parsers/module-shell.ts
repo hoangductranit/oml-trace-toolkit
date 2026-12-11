@@ -53,6 +53,18 @@ export function inferLayerFromName(name: string): LayerRole {
   return "Unknown";
 }
 
+/**
+ * An ODC asset's place in ODC's own model: it is an app or it is a library.
+ *
+ * ODC has no Architecture Canvas, so a name like `Claims_CS` means nothing
+ * there. Reading a Canvas layer out of an ODC asset's name is how an audit ends
+ * up reporting layer violations against a platform that has no layers, which is
+ * why this maps from the asset kind and nothing else.
+ */
+export function odcLayerFor(kind: ModuleKind): LayerRole {
+  return kind === "ODCLibrary" || kind === "ODCMobileLibrary" ? "Library" : "App";
+}
+
 export function inferKindFromName(name: string): ModuleKind {
   const upper = name.toUpperCase();
   if (/(_TH|_THEME)$/.test(upper)) return "Theme";

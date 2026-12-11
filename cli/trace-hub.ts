@@ -876,7 +876,7 @@ function cmdHelp(): void {
   out();
   out("Reading the cache (all local, all free):");
   out('  status                          what the cache holds and what a prompt would have cost');
-  out('  analyze [--category SQL]        run all 101 audit rules');
+  out('  analyze [--category SQL]        run all 106 audit rules');
   out('  investigate "<issue>"           rank the likely causes of a bug report');
   out('  search "<text>"                 full-text search over logic, SQL, CSS and JavaScript');
   out("  entity-touch <Entity>           every read, create, update and delete of an entity");

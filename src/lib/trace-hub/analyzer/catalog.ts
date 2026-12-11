@@ -17,21 +17,28 @@ export interface RuleMeta {
 }
 
 const MODEL_RULES: RuleMeta[] = [
-  /* architecture */
-  { id: "ARCH001", category: "Architecture", severity: "High", title: "Reference points up the layer stack" },
+  /* architecture — the Architecture Canvas, which is OutSystems 11 only */
+  { id: "ARCH001", category: "Architecture", severity: "High", title: "Reference points up the layer stack", platform: "O11" },
   { id: "ARCH002", category: "Architecture", severity: "Critical", title: "Module reference cycle" },
-  { id: "ARCH003", category: "Architecture", severity: "Medium", title: "End-user module reads a core entity directly" },
-  { id: "ARCH004", category: "Architecture", severity: "Low", title: "Module layer cannot be determined" },
+  { id: "ARCH003", category: "Architecture", severity: "Medium", title: "End-user module reads a core entity directly", platform: "O11" },
+  { id: "ARCH004", category: "Architecture", severity: "Low", title: "Module layer cannot be determined", platform: "O11" },
   { id: "ARCH005", category: "Architecture", severity: "Critical", title: "Reference crosses O11 and ODC" },
   { id: "ARCH006", category: "Architecture", severity: "High", title: "Public entity is writable by consumers" },
-  { id: "ARCH007", category: "Architecture", severity: "Medium", title: "Entities declared outside the core layer" },
+  { id: "ARCH007", category: "Architecture", severity: "Medium", title: "Entities declared outside the core layer", platform: "O11" },
   { id: "ARCH008", category: "Architecture", severity: "Medium", title: "Module holds too many elements" },
   { id: "ARCH009", category: "Architecture", severity: "Low", title: "Module has no consumers and no screens" },
-  { id: "ARCH010", category: "Architecture", severity: "Medium", title: "Screens in a service-layer module" },
+  { id: "ARCH010", category: "Architecture", severity: "Medium", title: "Screens in a service-layer module", platform: "O11" },
   { id: "ARCH012", category: "Architecture", severity: "Low", title: "Same action name implemented in several modules" },
-  { id: "ARCH013", category: "Architecture", severity: "High", title: "Foundation module depends on business logic" },
+  { id: "ARCH013", category: "Architecture", severity: "High", title: "Foundation module depends on business logic", platform: "O11" },
   { id: "ARCH014", category: "Architecture", severity: "Low", title: "One action orchestrates many modules" },
   { id: "ARCH015", category: "Architecture", severity: "High", title: "Entity declared in more than one module" },
+
+  /* architecture — ODC's own model: apps stay loose, libraries are the strong dependency */
+  { id: "ODC001", category: "Architecture", severity: "High", title: "An app consumes another app's elements", platform: "ODC" },
+  { id: "ODC002", category: "Architecture", severity: "Critical", title: "A library depends on an app", platform: "ODC" },
+  { id: "ODC003", category: "Architecture", severity: "Medium", title: "Several apps share a library's data model", platform: "ODC" },
+  { id: "ODC004", category: "Architecture", severity: "Medium", title: "An app with no screens is consumed as a library", platform: "ODC" },
+  { id: "ODC005", category: "Architecture", severity: "High", title: "A mobile library is consumed by something that is not a mobile app", platform: "ODC" },
 
   /* logic */
   { id: "LOG001", category: "Logic", severity: "High", title: "Query inside a loop" },

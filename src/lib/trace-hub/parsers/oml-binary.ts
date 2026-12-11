@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import type { ExtractionGap, ModuleKind, OmlModule, Platform } from "../types";
 import { looksLikeXml } from "./xml";
-import { emptyModule, inferKindFromName, inferLayerFromName } from "./module-shell";
+import { emptyModule, inferKindFromName, inferLayerFromName, odcLayerFor } from "./module-shell";
 import { buildModuleFromFragments } from "./oml-fragments";
 
 /**
@@ -220,12 +220,15 @@ export function parseOmlBinary(buf: Buffer, opts: OmlParseOptions): OmlModule {
   const inspection = inspectOmlBinary(buf);
   const platform = opts.platform ?? inspection.platformHint ?? "O11";
 
+  const kind = opts.kind ?? inferKindFromName(opts.name);
   const base = emptyModule({
     key: `oml:${inspection.digest}`,
     name: opts.name,
     platform,
-    kind: opts.kind ?? inferKindFromName(opts.name),
-    layer: inferLayerFromName(opts.name),
+    kind,
+    // ODC has no Architecture Canvas, so an ODC asset is an app or a library and
+    // its name is not read for a layer it cannot have.
+    layer: platform === "ODC" || kind.startsWith("ODC") ? odcLayerFor(kind) : inferLayerFromName(opts.name),
     app: opts.app,
     sourceKind: "oml-binary",
     sourcePath: opts.sourcePath,

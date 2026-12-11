@@ -1,5 +1,5 @@
 import { hubDb, jsonError, portfolioOrThrow } from "@/lib/trace-hub/server";
-import { buildGraph, layerRank } from "@/lib/trace-hub/graph";
+import { buildGraph, layerRank, referenceIsWrongWay } from "@/lib/trace-hub/graph";
 import { listFindings } from "@/lib/trace-hub/db/queries";
 import type { Severity } from "@/lib/trace-hub/types";
 
@@ -46,18 +46,23 @@ export async function GET(request: Request) {
 
     const inCycle = new Set(graph.cycles.flat());
     const edges = graph.modules.flatMap((mod) =>
-      mod.dependencies.map((dep) => ({
-        from: mod.name,
-        to: dep.module,
-        kind: dep.kind ?? "Mixed",
-        elements: dep.elements ?? [],
-        /** An edge whose both ends sit on a known cycle. */
-        cyclic: inCycle.has(mod.name) && inCycle.has(dep.module),
-        upward:
-          layerRank(mod.layer) <
-          layerRank(graph.moduleByName.get(dep.module)?.layer ?? "Unknown"),
-        unresolved: !graph.moduleByName.has(dep.module),
-      })),
+      mod.dependencies.map((dep) => {
+        const producer = graph.moduleByName.get(dep.module.toLowerCase());
+        return {
+          from: mod.name,
+          to: dep.module,
+          kind: dep.kind ?? "Mixed",
+          elements: dep.elements ?? [],
+          /** An edge whose both ends sit on a known cycle. */
+          cyclic: inCycle.has(mod.name) && inCycle.has(dep.module),
+          /**
+           * Wrong for the platform's own model: up the Canvas on O11, or
+           * between two apps (or library to app) on ODC.
+           */
+          wrongWay: producer ? referenceIsWrongWay(mod, producer) : false,
+          unresolved: !producer,
+        };
+      }),
     );
 
     return Response.json({
